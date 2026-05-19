@@ -30,12 +30,12 @@ struct OnlineLobbyView: View {
                 errorContent(message: msg, vm: vm)
             }
         }
-        .onChange(of: lobbyVM.currentLobby?.status) { _, newStatus in
+        .onChange(of: lobbyVM.currentLobby?.status) { oldStatus, newStatus in
             if !gameStarted, newStatus == "in_progress", let id = lobbyVM.lobbyId {
                 gameStarted = true
                 onGameStarted(id)
-            } else if newStatus == "cancelled" {
-                // Another player left — reset to mode selection without tearing down the flow
+            } else if newStatus == "cancelled" || (oldStatus != nil && newStatus == nil) {
+                // Another player left, or the lobby document disappeared — reset to mode selection
                 lobbyVM.cleanupLocally()
             }
         }
@@ -124,7 +124,7 @@ struct OnlineLobbyView: View {
         return VStack(spacing: 12) {
             // Quick Play
             Button {
-                Task { await vm.joinQuickPlay() }
+                vm.joinQuickPlay()
             } label: {
                 HStack(spacing: 14) {
                     Text("🌐")
@@ -160,7 +160,7 @@ struct OnlineLobbyView: View {
 
             // Private Room
             Button {
-                Task { await vm.createPrivateRoom() }
+                vm.createPrivateRoom()
             } label: {
                 HStack(spacing: 14) {
                     Text("🔒")
@@ -208,7 +208,7 @@ struct OnlineLobbyView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     Button {
-                        Task { await vm.joinWithCode() }
+                        vm.joinWithCode()
                     } label: {
                         Text("Join")
                             .font(.cardTitle)
@@ -236,6 +236,9 @@ struct OnlineLobbyView: View {
             Text("Searching for a lobby…")
                 .font(.tycoonCaption)
                 .foregroundStyle(Color.textSecondary)
+            Button("Cancel") { lobbyVM.cancelSearch() }
+                .font(.tycoonCaption)
+                .foregroundStyle(Color.textTertiary)
         }
     }
 

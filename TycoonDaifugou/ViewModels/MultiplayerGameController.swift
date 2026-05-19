@@ -8,6 +8,9 @@ final class MultiplayerGameController {
     private(set) var selectedCards: Set<String> = []
     private(set) var isSubmitting: Bool = false
     private(set) var error: String?
+    private(set) var activeEmotes: [String: String] = [:]
+
+    private var emoteClearTasks: [String: Task<Void, Never>] = [:]
 
     let lobbyId: String
     let myUID: String
@@ -56,10 +59,29 @@ final class MultiplayerGameController {
                 self.selectedCards = []
             }
         }
+        service.listenToEmotes(lobbyId: lobbyId) { [weak self] uid, emoji in
+            self?.showEmote(uid: uid, emoji: emoji)
+        }
     }
 
     func stopListening() {
         service.stopListeningToGame()
+        service.stopListeningToEmotes()
+    }
+
+    func sendEmote(_ emoji: String) {
+        service.sendEmote(lobbyId: lobbyId, uid: myUID, emoji: emoji)
+    }
+
+    private func showEmote(uid: String, emoji: String) {
+        activeEmotes[uid] = emoji
+        emoteClearTasks[uid]?.cancel()
+        emoteClearTasks[uid] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.activeEmotes.removeValue(forKey: uid)
+            self?.emoteClearTasks.removeValue(forKey: uid)
+        }
     }
 
     // MARK: - Card selection

@@ -13,6 +13,11 @@ final class MultiplayerService {
     private var gameRef: DatabaseReference?
     private var lobbyListener: ListenerRegistration?
 
+    private var emoteRef: DatabaseReference?
+    private var emoteAddedHandle: UInt?
+    private var emoteChangedHandle: UInt?
+    private var emoteSessionStart = Date()
+
     init() {
         self.functions = Functions.functions()
         self.rtdb = Database.database()
@@ -123,5 +128,46 @@ final class MultiplayerService {
     func stopAll() {
         stopListeningToLobby()
         stopListeningToGame()
+        stopListeningToEmotes()
+    }
+
+    // MARK: - Emote RTDB
+
+    func sendEmote(lobbyId: String, uid: String, emoji: String) {
+        let data: [String: Any] = ["emoji": emoji, "ts": Date().timeIntervalSince1970 * 1000]
+        rtdb.reference(withPath: "emotes/\(lobbyId)/\(uid)").setValue(data)
+    }
+
+    func listenToEmotes(lobbyId: String, onChange: @escaping (String, String) -> Void) {
+        stopListeningToEmotes()
+        emoteSessionStart = Date()
+        let ref = rtdb.reference(withPath: "emotes/\(lobbyId)")
+        emoteRef = ref
+
+        let handler: (DataSnapshot) -> Void = { [weak self] snapshot in
+            guard let self,
+                  let value = snapshot.value as? [String: Any],
+                  let emoji = value["emoji"] as? String else { return }
+            if let ts = value["ts"] as? Double {
+                let emoteDate = Date(timeIntervalSince1970: ts / 1000)
+                let cutoff = self.emoteSessionStart.addingTimeInterval(-5)
+                guard emoteDate > cutoff else { return }
+            }
+            let uid = snapshot.key
+            Task { @MainActor in onChange(uid, emoji) }
+        }
+
+        emoteAddedHandle = ref.observe(.childAdded, with: handler)
+        emoteChangedHandle = ref.observe(.childChanged, with: handler)
+    }
+
+    func stopListeningToEmotes() {
+        if let ref = emoteRef {
+            if let h = emoteAddedHandle { ref.removeObserver(withHandle: h) }
+            if let h = emoteChangedHandle { ref.removeObserver(withHandle: h) }
+        }
+        emoteRef = nil
+        emoteAddedHandle = nil
+        emoteChangedHandle = nil
     }
 }
