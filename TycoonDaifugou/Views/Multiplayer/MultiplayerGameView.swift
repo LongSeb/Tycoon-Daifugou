@@ -233,7 +233,7 @@ struct MultiplayerGameView: View {
                         )
                     )
                     .frame(width: 42, height: 42)
-                    .overlay(Text("👤").font(.system(size: 18)))
+                    .overlay(Text(player?.emoji ?? "🎴").font(.system(size: 18)))
 
                 HStack(spacing: 2) {
                     ForEach(0..<min(cardCount, 5), id: \.self) { _ in

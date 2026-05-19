@@ -105,19 +105,19 @@ struct HomeView: View {
                         .id(GameMode.classic)
 
                         GameModeCard(
+                            mode: .online,
+                            width: cardWidth,
+                            onTap: onPlayOnlineTapped
+                        )
+                        .id(GameMode.online)
+
+                        GameModeCard(
                             mode: .custom,
                             width: cardWidth,
                             onTap: onCustomPlayTapped,
                             onEditTapped: { showCustomSettings = true }
                         )
                         .id(GameMode.custom)
-
-                        GameModeCard(
-                            mode: .online,
-                            width: cardWidth,
-                            onTap: onPlayOnlineTapped
-                        )
-                        .id(GameMode.online)
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, 24)
@@ -128,7 +128,7 @@ struct HomeView: View {
             .frame(height: 120)
 
             HStack(spacing: 6) {
-                ForEach([GameMode.classic, .custom, .online], id: \.self) { mode in
+                ForEach([GameMode.classic, .online, .custom], id: \.self) { mode in
                     Circle()
                         .fill(scrolledMode == mode ? Color.tycoonPink : Color.white.opacity(0.25))
                         .frame(width: 6, height: 6)
