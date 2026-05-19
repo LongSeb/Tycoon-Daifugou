@@ -157,38 +157,52 @@ export const setReady = onCall(async (request) => {
   }
 
   const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
-  const doc = await lobbyRef.get();
 
-  if (!doc.exists) {
-    throw new HttpsError("not-found", "Lobby not found");
-  }
+  // Use a transaction so concurrent ready-taps from two players don't race.
+  // Without a transaction both reads can see the other player as ready=false,
+  // neither computes allReady=true, and the game never starts.
+  let shouldInitialize = false;
+  let lobbySnapshot: Lobby | null = null;
 
-  const lobby = doc.data() as Lobby;
+  await getFirestore().runTransaction(async (tx) => {
+    const doc = await tx.get(lobbyRef);
 
-  if (!lobby.players.find((p) => p.uid === uid)) {
-    throw new HttpsError("permission-denied", "You are not in this lobby");
-  }
+    if (!doc.exists) {
+      throw new HttpsError("not-found", "Lobby not found");
+    }
 
-  if (lobby.status !== "waiting" && lobby.status !== "full") {
-    throw new HttpsError(
-      "failed-precondition",
-      "Lobby is not accepting ready confirmations"
+    const lobby = doc.data() as Lobby;
+
+    if (!lobby.players.find((p) => p.uid === uid)) {
+      throw new HttpsError("permission-denied", "You are not in this lobby");
+    }
+
+    if (lobby.status !== "waiting" && lobby.status !== "full") {
+      throw new HttpsError(
+        "failed-precondition",
+        "Lobby is not accepting ready confirmations"
+      );
+    }
+
+    const updatedPlayers = lobby.players.map((p) =>
+      p.uid === uid ? { ...p, ready: true } : p
     );
-  }
 
-  const updatedPlayers = lobby.players.map((p) =>
-    p.uid === uid ? { ...p, ready: true } : p
-  );
+    const lobbyFull = updatedPlayers.length >= lobby.maxPlayers;
+    const allReady = lobbyFull && updatedPlayers.every((p) => p.ready);
 
-  const lobbyFull = updatedPlayers.length >= lobby.maxPlayers;
-  const allReady = lobbyFull && updatedPlayers.every((p) => p.ready);
+    if (allReady) {
+      tx.update(lobbyRef, { players: updatedPlayers, status: "in_progress" });
+      shouldInitialize = true;
+      lobbySnapshot = { ...lobby, players: updatedPlayers };
+    } else {
+      tx.update(lobbyRef, { players: updatedPlayers });
+    }
+  });
 
-  if (allReady) {
-    const updatedLobby: Lobby = { ...lobby, players: updatedPlayers };
-    await lobbyRef.update({ players: updatedPlayers, status: "in_progress" });
-    await initializeGame(lobbyId, updatedLobby);
-  } else {
-    await lobbyRef.update({ players: updatedPlayers });
+  // initializeGame writes to RTDB and must run after the Firestore transaction commits.
+  if (shouldInitialize && lobbySnapshot) {
+    await initializeGame(lobbyId, lobbySnapshot);
   }
 
   return { ok: true };

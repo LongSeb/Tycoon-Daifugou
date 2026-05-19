@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import Foundation
 import TycoonDaifugouKit
 
@@ -29,12 +30,16 @@ struct Lobby: Codable {
     var players: [LobbyPlayer]
     var maxPlayers: Int
     var settings: LobbySettings?
+    var createdAt: Timestamp?
+
+    var createdDate: Date? { createdAt?.dateValue() }
 }
 
 // MARK: - RTDB game types
 
 struct RTDBPlayer: Codable {
     var displayName: String
+    var emoji: String?
     var hand: [String]?
     var finishRank: Int?
     var connected: Bool?

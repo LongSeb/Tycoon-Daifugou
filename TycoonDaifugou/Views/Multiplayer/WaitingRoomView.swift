@@ -7,11 +7,13 @@ struct WaitingRoomView: View {
     let inviteCode: String?
     let onLeave: () -> Void
 
-    @State private var elapsedSeconds: Int = 0
+    @State private var now: Date = Date()
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var elapsedString: String {
-        String(format: "%d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+        let start = lobbyVM.currentLobby?.createdDate ?? now
+        let elapsed = max(0, Int(now.timeIntervalSince(start)))
+        return String(format: "%d:%02d", elapsed / 60, elapsed % 60)
     }
 
     var body: some View {
@@ -24,7 +26,7 @@ struct WaitingRoomView: View {
         }
         .padding(.bottom, 40)
         .preferredColorScheme(.dark)
-        .onReceive(clock) { _ in elapsedSeconds += 1 }
+        .onReceive(clock) { self.now = $0 }
     }
 
     // MARK: - Top bar
