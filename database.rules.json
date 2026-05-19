@@ -1,9 +1,18 @@
 {
   "rules": {
     "games": {
+      ".indexOn": ["updatedAt"],
       "$lobbyId": {
         ".read": "auth != null",
         ".write": false
+      }
+    },
+    "emotes": {
+      "$lobbyId": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid"
+        }
       }
     }
   }

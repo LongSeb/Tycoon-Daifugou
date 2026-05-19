@@ -5,3 +5,4 @@ admin.initializeApp({
 
 export { createLobby, joinWithCode, joinQueue, setReady, leaveLobby } from "./lobbies";
 export { submitAction, abandonGame } from "./game";
+export { sweepStaleLobbies, sweepStaleGames } from "./sweep";

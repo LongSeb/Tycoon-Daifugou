@@ -20,6 +20,9 @@ struct MultiplayerGameView: View {
     @State private var pileExitAnimating = false
     @State private var prevTrick: [[String]] = []
     @State private var prevCurrentPlayerUID = ""
+    @State private var showEmotePicker = false
+
+    private let availableEmotes = ["😂", "🔥", "👍", "😤", "🙏"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -99,9 +102,9 @@ struct MultiplayerGameView: View {
         .onChange(of: controller.isAbandoned) { _, abandoned in
             guard abandoned else { return }
             showAbandonedOverlay = true
-            abandonCountdown = 5
+            abandonCountdown = 3
             Task {
-                for i in stride(from: 4, through: 0, by: -1) {
+                for i in stride(from: 2, through: 0, by: -1) {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     abandonCountdown = i
                 }
@@ -265,6 +268,16 @@ struct MultiplayerGameView: View {
             )
             .strokeBorder(isActive ? Color.cardBlush.opacity(0.25) : Color.clear, lineWidth: 1.5)
         )
+        .overlay(alignment: .bottomLeading) {
+            if let emoji = controller.activeEmotes[uid] {
+                emoteBubble(emoji)
+                    .padding(.leading, 8)
+                    .padding(.bottom, 38)
+                    .transition(.scale(scale: 0.5, anchor: .bottomLeading).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: controller.activeEmotes[uid])
     }
 
     // MARK: - Play pile
@@ -450,13 +463,72 @@ struct MultiplayerGameView: View {
             .frame(maxWidth: .infinity)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: state.isRevolutionActive)
 
-            // RIGHT: card count + play button
+            // RIGHT: card count + emote picker + play button
             VStack(spacing: 8) {
+                // Zero-height anchor: emote floats above without pushing content down.
+                Color.clear
+                    .frame(height: 0)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let myEmoji = controller.activeEmotes[controller.myUID] {
+                            emoteBubble(myEmoji)
+                                .transition(.scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .animation(.spring(response: 0.3, dampingFraction: 0.65), value: controller.activeEmotes[controller.myUID])
+
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Text("\(myCardCount) cards")
                         .font(.custom("InstrumentSans-Regular", size: 13).weight(.medium))
                         .foregroundStyle(Color.white.opacity(0.35))
+                }
+
+                // Emote toggle button
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                            showEmotePicker.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "face.smiling")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(showEmotePicker ? Color.cardBlush : Color.textTertiary)
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.05))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(
+                                        showEmotePicker ? Color.cardBlush.opacity(0.5) : Color.white.opacity(0.08),
+                                        lineWidth: 1
+                                    )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Emote options — expands below the toggle button
+                if showEmotePicker {
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
+                        ForEach(availableEmotes, id: \.self) { emoji in
+                            Button {
+                                controller.sendEmote(emoji)
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    showEmotePicker = false
+                                }
+                            } label: {
+                                Text(emoji).font(.system(size: 20))
+                                    .frame(width: 32, height: 32)
+                                    .background(Color.white.opacity(0.07))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .topTrailing)))
                 }
 
                 HStack {
@@ -483,6 +555,7 @@ struct MultiplayerGameView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: showEmotePicker)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
@@ -504,52 +577,87 @@ struct MultiplayerGameView: View {
             let lift: CGFloat = 115
             let marginH: CGFloat = 12
             let maxHand: CGFloat = 14
-            let fullFanAngleDeg: CGFloat = 5
-            let angleStepDeg: CGFloat = fullFanAngleDeg * 2 / (maxHand - 1)
-            let maxAngleDeg: CGFloat = n > 1 ? angleStepDeg * CGFloat(n - 1) / 2 : 0
-            let angleStepRad = angleStepDeg * .pi / 180
+            let stackH: CGFloat = cardH + lift + 16
 
-            let availableWidth = max(geo.size.width - 2 * marginH - cardW, 0)
-            let spacing = availableWidth / (maxHand - 1)
-            let pivotDistance = angleStepRad > 0 ? spacing / sin(angleStepRad) : 0
+            if n > Int(maxHand) {
+                // Scrollable flat row for large hands (e.g. 2-player games).
+                // LazyHStack with negative spacing naturally sizes the scroll content.
+                let overlap: CGFloat = cardW - 32  // 32pt visible per card
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .bottom, spacing: -overlap) {
+                        ForEach(Array(hand.enumerated()), id: \.element) { i, cardStr in
+                            let pct = n > 1 ? Double(i) / Double(n - 1) : 0.5
+                            let tilt = (pct - 0.5) * 6.0
+                            let isSelected = controller.selectedCards.contains(cardStr)
 
-            let centerX = geo.size.width / 2
-            let pivotY = cardH + pivotDistance + lift
-
-            ZStack {
-                ForEach(Array(hand.enumerated()), id: \.element) { i, cardStr in
-                    let pct = n > 1 ? Double(i) / Double(n - 1) : 0.5
-                    let angle = -maxAngleDeg + CGFloat(pct) * maxAngleDeg * 2
-                    let rad = angle * .pi / 180
-                    let x = centerX + pivotDistance * sin(rad) - cardW / 2
-                    let y = pivotY - pivotDistance * cos(rad) - cardH
-                    let isSelected = controller.selectedCards.contains(cardStr)
-                    let liftOffset: CGFloat = isSelected ? -lift : 0
-
-                    if let card = Card(serverString: cardStr) {
-                        PlayingCardView(card: card, style: .hand, isSelected: isSelected)
-                            .position(x: x + cardW / 2, y: y + liftOffset + cardH / 2)
-                            .rotationEffect(.degrees(Double(angle)))
-                            .zIndex(isSelected ? 20 : Double(i))
-                            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isSelected)
-                            .onTapGesture {
-                                guard controller.isMyTurn else { return }
-                                HapticManager.cardTap()
-                                controller.toggleCard(cardStr)
+                            if let card = Card(serverString: cardStr) {
+                                PlayingCardView(card: card, style: .hand, isSelected: isSelected)
+                                    .rotationEffect(.degrees(tilt))
+                                    .offset(y: isSelected ? -lift : 0)
+                                    .zIndex(isSelected ? 20 : Double(i))
+                                    .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isSelected)
+                                    .onTapGesture {
+                                        guard controller.isMyTurn else { return }
+                                        HapticManager.cardTap()
+                                        controller.toggleCard(cardStr)
+                                    }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 12).onEnded { value in
+                        }
+                    }
+                    .padding(.horizontal, marginH)
+                    .frame(height: stackH, alignment: .bottom)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.75), value: n)
+                }
+                .scrollClipDisabled()
+            } else {
+                // Original fan layout for normal hand sizes
+                let fullFanAngleDeg: CGFloat = 5
+                let angleStepDeg: CGFloat = fullFanAngleDeg * 2 / (maxHand - 1)
+                let maxAngleDeg: CGFloat = n > 1 ? angleStepDeg * CGFloat(n - 1) / 2 : 0
+                let angleStepRad = angleStepDeg * .pi / 180
+
+                let availableWidth = max(geo.size.width - 2 * marginH - cardW, 0)
+                let spacing = availableWidth / (maxHand - 1)
+                let pivotDistance = angleStepRad > 0 ? spacing / sin(angleStepRad) : 0
+
+                let centerX = geo.size.width / 2
+                let pivotY = cardH + pivotDistance + lift
+
+                ZStack {
+                    ForEach(Array(hand.enumerated()), id: \.element) { i, cardStr in
+                        let pct = n > 1 ? Double(i) / Double(n - 1) : 0.5
+                        let angle = -maxAngleDeg + CGFloat(pct) * maxAngleDeg * 2
+                        let rad = angle * .pi / 180
+                        let x = centerX + pivotDistance * sin(rad) - cardW / 2
+                        let y = pivotY - pivotDistance * cos(rad) - cardH
+                        let isSelected = controller.selectedCards.contains(cardStr)
+                        let liftOffset: CGFloat = isSelected ? -lift : 0
+
+                        if let card = Card(serverString: cardStr) {
+                            PlayingCardView(card: card, style: .hand, isSelected: isSelected)
+                                .position(x: x + cardW / 2, y: y + liftOffset + cardH / 2)
+                                .rotationEffect(.degrees(Double(angle)))
+                                .zIndex(isSelected ? 20 : Double(i))
+                                .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isSelected)
+                                .onTapGesture {
                                     guard controller.isMyTurn else { return }
-                                    let dy = value.translation.height
-                                    if dy < -30 && !isSelected { controller.toggleCard(cardStr) }
-                                    else if dy > 30 && isSelected { controller.toggleCard(cardStr) }
+                                    HapticManager.cardTap()
+                                    controller.toggleCard(cardStr)
                                 }
-                            )
+                                .gesture(
+                                    DragGesture(minimumDistance: 12).onEnded { value in
+                                        guard controller.isMyTurn else { return }
+                                        let dy = value.translation.height
+                                        if dy < -30 && !isSelected { controller.toggleCard(cardStr) }
+                                        else if dy > 30 && isSelected { controller.toggleCard(cardStr) }
+                                    }
+                                )
+                        }
                     }
                 }
+                .frame(width: geo.size.width, height: stackH)
+                .animation(.spring(response: 0.3, dampingFraction: 0.75), value: n)
             }
-            .frame(width: geo.size.width, height: cardH + lift + 16)
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: n)
         }
         .frame(height: 235)
         .padding(.top, 6)
@@ -740,11 +848,9 @@ struct MultiplayerGameView: View {
                     .foregroundStyle(Color.textPrimary)
 
                 VStack(spacing: 8) {
-                    if let name = controller.abandonedByName {
-                        Text("\(name) left the game.")
-                            .font(.custom("InstrumentSans-Regular", size: 17).weight(.medium))
-                            .foregroundStyle(Color.textSecondary)
-                    }
+                    Text("A player has left the game.")
+                        .font(.custom("InstrumentSans-Regular", size: 17).weight(.medium))
+                        .foregroundStyle(Color.textSecondary)
                     Text("Returning in \(abandonCountdown)…")
                         .font(.custom("InstrumentSans-Regular", size: 15))
                         .foregroundStyle(Color.textTertiary)
@@ -830,6 +936,21 @@ struct MultiplayerGameView: View {
             let orderIndex = jokerIndices.firstIndex(of: index) ?? 0
             return CardSlot(x: 22 + CGFloat(orderIndex) * 8, y: -3 - CGFloat(orderIndex), rotation: 9 + Double(orderIndex) * 3, z: -1 - Double(orderIndex))
         }
+    }
+
+    // MARK: - Emote bubble
+
+    private func emoteBubble(_ emoji: String) -> some View {
+        Text(emoji)
+            .font(.system(size: 30))
+            .padding(8)
+            .background(Color.tycoonSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: Color.black.opacity(0.5), radius: 8, x: 0, y: 4)
     }
 
     // MARK: - Hand sorting
