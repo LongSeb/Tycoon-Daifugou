@@ -48,6 +48,7 @@ export interface Lobby {
 export interface RTDBPlayer {
   displayName: string;
   emoji: string;
+  title?: string;
   hand: CardString[];
   /** 1-indexed finishing position this round (1 = Tycoon). null = still playing. */
   finishRank: number | null;
