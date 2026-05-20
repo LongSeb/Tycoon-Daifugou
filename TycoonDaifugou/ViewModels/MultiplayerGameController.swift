@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import TycoonDaifugouKit
 
 @Observable
 @MainActor
@@ -9,6 +10,39 @@ final class MultiplayerGameController {
     private(set) var isSubmitting: Bool = false
     private(set) var error: String?
     private(set) var activeEmotes: [String: String] = [:]
+
+    // MARK: - Inter-round results
+
+    /// Set when a round ends; nil'd when the user advances past the overlay.
+    private(set) var pendingRoundResult: RoundResult? = nil
+
+    private var lastSeenRound: Int = 0
+    private var lastSeenIsFinished: Bool = false
+    private var cumulativePointsMap: [String: Int] = [:]
+    private var uidToPlayerID: [String: PlayerID] = [:]
+
+    func continueToNextRound() {
+        pendingRoundResult = nil
+    }
+
+    func cumulativePoints(for uid: String) -> Int {
+        cumulativePointsMap[uid] ?? 0
+    }
+
+    /// Returns the title a player carries into the current round, derived from the
+    /// most recently completed round's finish ranks. Nil during the very first round.
+    func carryOverTitle(for uid: String) -> String? {
+        guard let state else { return nil }
+        let completedRound = state.isFinished ? state.round : state.round - 1
+        guard completedRound > 0 else { return nil }
+        let key = "r\(completedRound)"
+        guard let finishRank = state.roundResults?[key]?[uid] else { return nil }
+        let position = finishRank - 1
+        let title = Scoring.title(forFinishPosition: position, playerCount: state.playerOrder.count)
+        return title.displayName
+    }
+
+    // MARK: -
 
     private var emoteClearTasks: [String: Task<Void, Never>] = [:]
 
@@ -54,8 +88,33 @@ final class MultiplayerGameController {
     func startListening() {
         service.listenToGame(lobbyId: lobbyId) { [weak self] newState in
             guard let self else { return }
+            let prevState = self.state
             self.state = newState
-            if newState?.currentPlayerUid != self.myUID {
+
+            guard let newState else { return }
+
+            // On first state receipt: seed cumulative points from prior rounds
+            if self.lastSeenRound == 0 {
+                self.lastSeenRound = newState.round
+                self.lastSeenIsFinished = newState.isFinished
+                self.seedCumulativePoints(from: newState)
+            }
+
+            // Intermediate round ended: round number incremented
+            if newState.round > self.lastSeenRound {
+                let completedRound = self.lastSeenRound
+                self.buildRoundResult(for: completedRound, from: newState)
+                self.lastSeenRound = newState.round
+            }
+
+            // Final round ended: status flipped to finished
+            let prevFinished = prevState?.isFinished ?? self.lastSeenIsFinished
+            if !prevFinished && newState.isFinished && self.pendingRoundResult == nil {
+                self.buildRoundResult(for: newState.round, from: newState)
+            }
+            self.lastSeenIsFinished = newState.isFinished
+
+            if newState.currentPlayerUid != self.myUID {
                 self.selectedCards = []
             }
         }
@@ -133,5 +192,68 @@ final class MultiplayerGameController {
         } catch {
             // Ignore — we're leaving regardless
         }
+    }
+
+    // MARK: - Round result helpers
+
+    private func stablePlayerID(for uid: String) -> PlayerID {
+        if let existing = uidToPlayerID[uid] { return existing }
+        let new = PlayerID()
+        uidToPlayerID[uid] = new
+        return new
+    }
+
+    /// Accumulates points from all completed rounds prior to the current round.
+    /// Called once on first state receipt to backfill points when joining mid-game.
+    private func seedCumulativePoints(from state: RTDBGameState) {
+        guard let roundResults = state.roundResults, state.round > 1 else { return }
+        let playerCount = state.playerOrder.count
+        for round in 1..<state.round {
+            let key = "r\(round)"
+            guard let ranks = roundResults[key] else { continue }
+            for (uid, finishRank) in ranks {
+                let position = finishRank - 1
+                let title = Scoring.title(forFinishPosition: position, playerCount: playerCount)
+                cumulativePointsMap[uid, default: 0] += roundPoints(for: title)
+            }
+        }
+    }
+
+    private func roundPoints(for title: Title) -> Int {
+        switch title {
+        case .millionaire: return 30
+        case .rich:        return 20
+        case .commoner, .poor: return 10
+        case .beggar:      return 0
+        }
+    }
+
+    /// Builds a `RoundResult` for the given round using data already written to
+    /// `roundResults` in the state snapshot and sets it as `pendingRoundResult`.
+    private func buildRoundResult(for roundNumber: Int, from state: RTDBGameState) {
+        let key = "r\(roundNumber)"
+        guard let ranks = state.roundResults?[key] else { return }
+        let playerCount = state.playerOrder.count
+
+        var results: [PlayerRoundResult] = []
+        for uid in state.playerOrder {
+            guard let finishRank = ranks[uid] else { continue }
+            let position = finishRank - 1
+            let title = Scoring.title(forFinishPosition: position, playerCount: playerCount)
+            let points = roundPoints(for: title)
+            cumulativePointsMap[uid, default: 0] += points
+            let player = state.players[uid]
+            results.append(PlayerRoundResult(
+                playerID: stablePlayerID(for: uid),
+                name: uid == myUID ? "You" : (player?.displayName ?? uid),
+                emoji: player?.emoji ?? "🎴",
+                isHuman: uid == myUID,
+                title: title,
+                pointsEarned: points,
+                cumulativePoints: cumulativePointsMap[uid] ?? 0
+            ))
+        }
+        results.sort { $0.cumulativePoints > $1.cumulativePoints }
+        pendingRoundResult = RoundResult(roundNumber: roundNumber, playerResults: results)
     }
 }

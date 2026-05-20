@@ -64,6 +64,7 @@ struct RTDBGameState: Codable {
     var status: String
     var updatedAt: Double
 
+    var roundResults: [String: [String: Int]]?
     var abandonedBy: String?
     var eightStopEventCount: Int?
     var revolutionEventCount: Int?

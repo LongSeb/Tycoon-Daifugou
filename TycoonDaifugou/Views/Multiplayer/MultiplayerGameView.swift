@@ -46,7 +46,20 @@ struct MultiplayerGameView: View {
                 connectingView
             }
 
-            if controller.state?.isFinished == true {
+            if let result = controller.pendingRoundResult {
+                let maxRounds = controller.state?.settings?.roundsPerGame ?? 3
+                InterRoundResultsView(
+                    result: result,
+                    isLastRound: result.roundNumber >= maxRounds
+                ) {
+                    controller.continueToNextRound()
+                }
+                .transition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: controller.pendingRoundResult != nil)
+                .zIndex(25)
+            }
+
+            if controller.state?.isFinished == true && controller.pendingRoundResult == nil {
                 gameOverOverlay
             }
 
@@ -190,7 +203,10 @@ struct MultiplayerGameView: View {
         let player = state.players[uid]
         let isActive = state.currentPlayerUid == uid
         let cardCount = player?.handSafe.count ?? 0
-        let rankLabel = player?.finishRank.map { finishRankLabel($0, total: state.playerOrder.count).uppercased() } ?? "COMMONER"
+        let total = state.playerOrder.count
+        let rankLabel = player?.finishRank.map { finishRankLabel($0, total: total).uppercased() }
+            ?? controller.carryOverTitle(for: uid)?.uppercased()
+            ?? "COMMONER"
 
         return ZStack(alignment: .top) {
             tint
@@ -380,7 +396,9 @@ struct MultiplayerGameView: View {
     private func actionArea(state: RTDBGameState) -> some View {
         let myPlayer = state.players[controller.myUID]
         let myCardCount = myPlayer?.handSafe.count ?? 0
-        let myRankLabel = myPlayer?.finishRank.map { finishRankLabel($0, total: state.playerOrder.count) } ?? "Commoner"
+        let myRankLabel = myPlayer?.finishRank.map { finishRankLabel($0, total: state.playerOrder.count) }
+            ?? controller.carryOverTitle(for: controller.myUID)
+            ?? "Commoner"
         let isMyTurn = controller.isMyTurn
 
         return HStack(alignment: .top, spacing: 16) {
@@ -794,27 +812,35 @@ struct MultiplayerGameView: View {
                     .foregroundStyle(Color.textPrimary)
 
                 if let state = controller.state {
-                    let myRank = state.players[controller.myUID]?.finishRank
                     let total = state.playerOrder.count
+                    let sortedPlayers = state.playerOrder.sorted {
+                        controller.cumulativePoints(for: $0) > controller.cumulativePoints(for: $1)
+                    }
+                    let myPoints = controller.cumulativePoints(for: controller.myUID)
+                    let myRankLabel = sortedPlayers.firstIndex(of: controller.myUID).map {
+                        finishRankLabel($0 + 1, total: total)
+                    } ?? "—"
+
                     VStack(spacing: 6) {
-                        Text(myRank.map { finishRankLabel($0, total: total) } ?? "—")
+                        Text(myRankLabel)
                             .font(.custom("Fraunces-9ptBlackItalic", size: 58))
                             .foregroundStyle(Color.cardBlush)
-                        Text("YOUR FINAL RANK")
+                        Text("YOUR FINAL RANK · \(myPoints) PTS")
                             .font(.custom("InstrumentSans-Regular", size: 11).weight(.semibold))
                             .foregroundStyle(Color.textTertiary)
                             .tracking(3)
                     }
 
                     VStack(spacing: 10) {
-                        ForEach(state.playerOrder, id: \.self) { uid in
+                        ForEach(sortedPlayers, id: \.self) { uid in
                             let p = state.players[uid]
+                            let pts = controller.cumulativePoints(for: uid)
                             HStack {
-                                Text(p?.displayName ?? uid)
+                                Text(uid == controller.myUID ? "You" : (p?.displayName ?? uid))
                                     .font(.custom("InstrumentSans-Regular", size: 15).weight(.semibold))
                                     .foregroundStyle(uid == controller.myUID ? Color.cardBlush : Color.textPrimary)
                                 Spacer()
-                                Text(p?.finishRank.map { finishRankLabel($0, total: total) } ?? "—")
+                                Text("\(pts) pts")
                                     .font(.custom("InstrumentSans-Regular", size: 13))
                                     .foregroundStyle(Color.textSecondary)
                             }
