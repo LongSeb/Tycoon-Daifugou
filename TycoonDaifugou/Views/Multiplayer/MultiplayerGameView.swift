@@ -14,6 +14,7 @@ struct MultiplayerGameView: View {
     @State private var showEightStopBanner = false
     @State private var lastKnownEightStopCount: Int = 0
     @State private var showThreeSpadeBanner = false
+    @State private var lastKnownThreeSpadeCount: Int = 0
     @State private var showTrickWinnerOverlay = false
     @State private var trickWinnerText = ""
     @State private var pileExitCards: [[String]] = []
@@ -102,6 +103,7 @@ struct MultiplayerGameView: View {
         }
         .onChange(of: controller.state?.threeSpadeEventCount) { old, new in
             guard let old, let new, new > old else { return }
+            lastKnownThreeSpadeCount = new
             showThreeSpadeBanner = true
             Task {
                 try? await Task.sleep(nanoseconds: 1_400_000_000)
@@ -357,7 +359,12 @@ struct MultiplayerGameView: View {
                 if let top = topPlay {
                     let jokerCount = top.filter { $0.hasPrefix("JKR") }.count
                     if jokerCount == top.count {
-                        Text("\(top.count == 2 ? "Double Joker" : "Joker") · Unbeatable")
+                        let threeSpadeRuleOn = state.settings?.threeSpadeReversalEnabled ?? true
+                        if top.count == 1 && threeSpadeRuleOn {
+                            Text("Joker · Only 3♠ beats this")
+                        } else {
+                            Text("\(top.count == 2 ? "Double Joker" : "Joker") · Unbeatable")
+                        }
                     } else {
                         let rank = top.first(where: { !$0.hasPrefix("JKR") }).map { rankDisplay($0) } ?? "?"
                         Text("\(handTypeName(count: top.count)) · Beat with \(rank)+")
@@ -511,7 +518,7 @@ struct MultiplayerGameView: View {
                         }
                     } label: {
                         Image(systemName: "face.smiling")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 19, weight: .medium))
                             .foregroundStyle(showEmotePicker ? Color.cardBlush : Color.textTertiary)
                             .frame(width: 32, height: 32)
                             .background(Color.white.opacity(0.05))
@@ -525,28 +532,29 @@ struct MultiplayerGameView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                }
-
-                // Emote options — expands below the toggle button
-                if showEmotePicker {
-                    HStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        ForEach(availableEmotes, id: \.self) { emoji in
-                            Button {
-                                controller.sendEmote(emoji)
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    showEmotePicker = false
+                    .overlay(alignment: .topTrailing) {
+                        if showEmotePicker {
+                            HStack(spacing: 6) {
+                                ForEach(availableEmotes, id: \.self) { emoji in
+                                    Button {
+                                        controller.sendEmote(emoji)
+                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                            showEmotePicker = false
+                                        }
+                                    } label: {
+                                        Text(emoji).font(.system(size: 20))
+                                            .frame(width: 32, height: 32)
+                                            .background(Color.white.opacity(0.07))
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                            } label: {
-                                Text(emoji).font(.system(size: 20))
-                                    .frame(width: 32, height: 32)
-                                    .background(Color.white.opacity(0.07))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .fixedSize()
+                            .offset(y: 40)
+                            .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .topTrailing)))
                         }
                     }
-                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .topTrailing)))
                 }
 
                 HStack {
@@ -755,7 +763,7 @@ struct MultiplayerGameView: View {
             // 3-Spade Reversal
             ZStack {
                 VStack(spacing: 5) {
-                    Text("3♠")
+                    Text("3♠ Reversal")
                         .font(.custom("Fraunces-9ptBlackItalic", size: 44))
                         .foregroundStyle(Color.white)
                     Text("BEATS THE JOKER")
@@ -1063,8 +1071,9 @@ struct MultiplayerGameView: View {
         // atomic RTDB update that clears the trick. Skip the winner banner in that case —
         // the eightStop onChange will show its own banner instead.
         let isEightStop = (controller.state?.eightStopEventCount ?? 0) > lastKnownEightStopCount
+        let isThreeSpadeReversal = (controller.state?.threeSpadeEventCount ?? 0) > lastKnownThreeSpadeCount
 
-        if !isEightStop, let state = controller.state {
+        if !isEightStop && !isThreeSpadeReversal, let state = controller.state {
             let winnerUID = state.currentPlayerUid
             trickWinnerText = winnerUID == controller.myUID
                 ? "Your lead"

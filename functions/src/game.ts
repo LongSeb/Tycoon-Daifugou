@@ -362,9 +362,13 @@ async function applyPlay(
       }
 
       // Rounds 2+: Beggar (last-place finisher) leads — mirrors Trading.swift startNextRound.
-      // Fall back to 3♦ holder only if no finish ranks are recorded (shouldn't happen).
-      const maxRank = Math.max(...Object.values(effectiveRanks));
-      const beggarUid = Object.entries(effectiveRanks).find(([, r]) => r === maxRank)?.[0];
+      // Use an explicit loop with Number() coercion so any RTDB type quirk can't break the find.
+      let beggarUid: string | undefined;
+      let highestRank = -1;
+      for (const [pUid, rank] of Object.entries(effectiveRanks)) {
+        const r = Number(rank);
+        if (!Number.isNaN(r) && r > highestRank) { highestRank = r; beggarUid = pUid; }
+      }
       const beggarIndex = beggarUid !== undefined ? state.playerOrder.indexOf(beggarUid) : -1;
       const fallbackIndex = state.playerOrder.findIndex((pUid) => handsByUid[pUid]?.includes("3D"));
       const newStarterIndex = beggarIndex >= 0 ? beggarIndex : (fallbackIndex >= 0 ? fallbackIndex : 0);
@@ -393,6 +397,16 @@ async function applyPlay(
       passCountSinceLastPlay: 0,
       lastPlayedByIndex: null,
       eightStopEventCount: (state.eightStopEventCount ?? 0) + 1,
+    };
+  } else if (isThreeSpadeReversal) {
+    // Trick clears; the 3♠ player wins the lead
+    update = {
+      ...update,
+      currentPlayerIndex: currentIndex,
+      currentPlayerUid: uid,
+      currentTrick: [],
+      passCountSinceLastPlay: 0,
+      lastPlayedByIndex: null,
     };
   } else {
     // Normal play: advance to the next active player
