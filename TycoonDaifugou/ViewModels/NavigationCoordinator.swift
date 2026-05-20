@@ -43,6 +43,10 @@ final class NavigationCoordinator {
     func startMultiplayerGame(lobbyId: String, myUID: String) {
         guard let service = multiplayerService else { return }
         let controller = MultiplayerGameController(lobbyId: lobbyId, myUID: myUID, service: service)
+        controller.configure(
+            xpBefore: store?.profile.totalXP ?? 0,
+            lastDailyBonusDate: store?.profile.lastDailyBonusDate
+        )
         multiplayerGameController = controller
         path.append(.multiplayerGame(lobbyId: lobbyId))
     }
@@ -57,6 +61,16 @@ final class NavigationCoordinator {
 
     /// Leave the current game or lobby but stay on the Play Online menu.
     func returnToOnlineMenu() {
+        // Award XP for a completed (non-abandoned) game before tearing down the controller.
+        if let mpController = multiplayerGameController,
+           mpController.isGameOver {
+            if let endStats = mpController.buildEndStats() {
+                if let record = store?.saveMultiplayerGame(endStats: endStats) {
+                    syncManager?.didSaveGameLocally(record)
+                }
+            }
+        }
+
         multiplayerService?.stopListeningToGame()
         multiplayerGameController?.stopListening()
         multiplayerGameController = nil

@@ -806,61 +806,212 @@ struct MultiplayerGameView: View {
     private var gameOverOverlay: some View {
         ZStack {
             Color.tycoonBlack.opacity(0.92).ignoresSafeArea()
-            VStack(spacing: 28) {
-                Text("Game Over")
-                    .font(.custom("Fraunces-9ptBlackItalic", size: 52))
-                    .foregroundStyle(Color.textPrimary)
+            ScrollView {
+                VStack(spacing: 24) {
+                    Text("Game Over")
+                        .font(.custom("Fraunces-9ptBlackItalic", size: 52))
+                        .foregroundStyle(Color.textPrimary)
+                        .padding(.top, 24)
 
-                if let state = controller.state {
-                    let total = state.playerOrder.count
-                    let sortedPlayers = state.playerOrder.sorted {
-                        controller.cumulativePoints(for: $0) > controller.cumulativePoints(for: $1)
-                    }
-                    let myPoints = controller.cumulativePoints(for: controller.myUID)
-                    let myRankLabel = sortedPlayers.firstIndex(of: controller.myUID).map {
-                        finishRankLabel($0 + 1, total: total)
-                    } ?? "—"
-
-                    VStack(spacing: 6) {
-                        Text(myRankLabel)
-                            .font(.custom("Fraunces-9ptBlackItalic", size: 58))
-                            .foregroundStyle(Color.cardBlush)
-                        Text("YOUR FINAL RANK · \(myPoints) PTS")
-                            .font(.custom("InstrumentSans-Regular", size: 11).weight(.semibold))
-                            .foregroundStyle(Color.textTertiary)
-                            .tracking(3)
-                    }
-
-                    VStack(spacing: 10) {
-                        ForEach(sortedPlayers, id: \.self) { uid in
-                            let p = state.players[uid]
-                            let pts = controller.cumulativePoints(for: uid)
-                            HStack {
-                                Text(uid == controller.myUID ? "You" : (p?.displayName ?? uid))
-                                    .font(.custom("InstrumentSans-Regular", size: 15).weight(.semibold))
-                                    .foregroundStyle(uid == controller.myUID ? Color.cardBlush : Color.textPrimary)
-                                Spacer()
-                                Text("\(pts) pts")
-                                    .font(.custom("InstrumentSans-Regular", size: 13))
-                                    .foregroundStyle(Color.textSecondary)
-                            }
-                            .padding(.horizontal, 32)
+                    if let state = controller.state {
+                        let total = state.playerOrder.count
+                        let sortedPlayers = state.playerOrder.sorted {
+                            controller.cumulativePoints(for: $0) > controller.cumulativePoints(for: $1)
                         }
-                    }
-                }
+                        let myPoints = controller.cumulativePoints(for: controller.myUID)
+                        let myRankLabel = sortedPlayers.firstIndex(of: controller.myUID).map {
+                            finishRankLabel($0 + 1, total: total)
+                        } ?? "—"
 
-                Button(action: onLeave) {
-                    Text("Return Home")
-                        .font(.custom("InstrumentSans-Regular", size: 15).weight(.semibold))
-                        .foregroundStyle(Color.tycoonBlack)
-                        .padding(.horizontal, 48).padding(.vertical, 16)
-                        .background(Color.cardBlush)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        VStack(spacing: 6) {
+                            Text(myRankLabel)
+                                .font(.custom("Fraunces-9ptBlackItalic", size: 58))
+                                .foregroundStyle(Color.cardBlush)
+                            Text("YOUR FINAL RANK · \(myPoints) PTS")
+                                .font(.custom("InstrumentSans-Regular", size: 11).weight(.semibold))
+                                .foregroundStyle(Color.textTertiary)
+                                .tracking(3)
+                        }
+
+                        // Standings card
+                        VStack(spacing: 0) {
+                            HStack {
+                                Text("FINAL STANDINGS")
+                                    .font(.sectionLabel)
+                                    .foregroundStyle(Color.white.opacity(0.25))
+                                    .tracking(2)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .overlay(Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1), alignment: .bottom)
+
+                            ForEach(Array(sortedPlayers.enumerated()), id: \.element) { idx, uid in
+                                let p = state.players[uid]
+                                let isMe = uid == controller.myUID
+                                let gameRank = controller.carryOverTitle(for: uid) ?? "—"
+                                let pts = controller.cumulativePoints(for: uid)
+                                HStack(spacing: 10) {
+                                    Text("\(idx + 1)")
+                                        .font(.resultPosition)
+                                        .foregroundStyle(isMe ? Color.cardBlush.opacity(0.5) : Color.white.opacity(0.2))
+                                        .frame(width: 20, alignment: .center)
+
+                                    Circle()
+                                        .fill(isMe ? Color.cardBlush.opacity(0.08) : Color.white.opacity(0.05))
+                                        .overlay(Circle().strokeBorder(
+                                            isMe ? Color.cardBlush.opacity(0.3) : Color.white.opacity(0.12),
+                                            lineWidth: 1.5
+                                        ))
+                                        .frame(width: 34, height: 34)
+                                        .overlay(Text(p?.emoji ?? "🎴").font(.system(size: 16)))
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(isMe ? "You" : (p?.displayName ?? uid))
+                                            .font(.ruleTitle)
+                                            .foregroundStyle(isMe ? Color.cardBlush : Color.textPrimary)
+                                        if let cosTitle = p?.title, !cosTitle.isEmpty {
+                                            Text(cosTitle)
+                                                .font(.tycoonCaption)
+                                                .foregroundStyle(Color.textTertiary)
+                                                .tracking(0.5)
+                                        }
+                                    }
+
+                                    Spacer()
+
+                                    VStack(alignment: .trailing, spacing: 1) {
+                                        Text(gameRank)
+                                            .font(.resultMeta)
+                                            .foregroundStyle(gameRank == "Tycoon" ? Color.cardBlush.opacity(0.8) : Color.textSecondary)
+                                        HStack(alignment: .lastTextBaseline, spacing: 2) {
+                                            Text("\(pts)")
+                                                .font(.badgeLabel)
+                                                .foregroundStyle(isMe ? Color.cardBlush : Color.white.opacity(0.55))
+                                            Text("PTS")
+                                                .font(.sectionLabel)
+                                                .foregroundStyle(isMe ? Color.cardBlush.opacity(0.4) : Color.white.opacity(0.2))
+                                                .tracking(1)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(isMe ? Color.cardBlush.opacity(0.06) : Color.clear)
+                                if idx < sortedPlayers.count - 1 {
+                                    Rectangle().fill(Color.white.opacity(0.04)).frame(height: 1).padding(.leading, 14)
+                                }
+                            }
+                        }
+                        .background(Color.tycoonSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.tycoonBorder, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .padding(.horizontal, 16)
+                    }
+
+                    // XP card
+                    if let stats = controller.gameEndStats {
+                        xpResultCard(stats: stats)
+                    }
+
+                    Button(action: onLeave) {
+                        Text("Return Home")
+                            .font(.custom("InstrumentSans-Regular", size: 15).weight(.semibold))
+                            .foregroundStyle(Color.tycoonBlack)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(Color.cardBlush)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 32)
                 }
-                .buttonStyle(.plain)
             }
         }
         .zIndex(30)
+    }
+
+    private func xpResultCard(stats: MultiplayerEndStats) -> some View {
+        let xpGained = stats.xpResult.totalXP
+        let xpBefore = controller.xpBeforeGame
+        let xpAfter = xpBefore + xpGained
+        let level = LevelCalculator.level(forTotalXP: xpAfter)
+        let levelStart = LevelCalculator.cumulativeXP(forLevel: level)
+        let xpForNext = level < LevelCalculator.maxLevel
+            ? LevelCalculator.cumulativeXP(forLevel: level + 1)
+            : xpAfter
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("XP EARNED")
+                        .font(.sectionLabel)
+                        .foregroundStyle(Color.white.opacity(0.25))
+                        .tracking(2)
+                    HStack(alignment: .lastTextBaseline, spacing: 5) {
+                        Text("+\(xpGained)")
+                            .font(.profileLevel)
+                            .foregroundStyle(Color.cardBlush)
+                            .tracking(-1)
+                        Text("XP")
+                            .font(.ruleTitle)
+                            .foregroundStyle(Color.cardBlush.opacity(0.45))
+                            .tracking(1)
+                    }
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("LEVEL")
+                        .font(.sectionLabel)
+                        .foregroundStyle(Color.white.opacity(0.25))
+                        .tracking(2)
+                    Text("\(level)")
+                        .font(.cardTitle)
+                        .foregroundStyle(Color.textPrimary)
+                }
+            }
+            .padding(.bottom, 14)
+
+            HStack {
+                Text("Level \(level)")
+                    .font(.resultMeta)
+                    .foregroundStyle(Color.white.opacity(0.3))
+                Spacer()
+                Text("Level \(level + 1)")
+                    .font(.resultMeta)
+                    .foregroundStyle(Color.white.opacity(0.3))
+            }
+            .padding(.bottom, 6)
+
+            XPProgressBar(xpBefore: xpBefore, xpAfter: xpAfter, levelStartXP: levelStart, xpForNextLevel: xpForNext)
+                .frame(height: 6)
+                .padding(.bottom, 8)
+
+            HStack {
+                Text("\(xpBefore.formatted()) XP before")
+                    .font(.resultMeta)
+                    .foregroundStyle(Color.white.opacity(0.3))
+                Spacer()
+                Text("\(xpAfter.formatted()) XP now")
+                    .font(.resultMetaStrong)
+                    .foregroundStyle(Color.cardBlush.opacity(0.7))
+            }
+            .padding(.bottom, 12)
+
+            FlowLayout(spacing: 6) {
+                let baseLabel = "\(stats.myFinalPoints) pts"
+                XPChip(label: baseLabel, amount: stats.xpResult.baseXP)
+                ForEach(stats.xpResult.bonuses, id: \.label) { bonus in
+                    XPChip(label: bonus.label, amount: bonus.amount)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color.tycoonSurface)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.tycoonBorder, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
     // MARK: - Abandoned overlay

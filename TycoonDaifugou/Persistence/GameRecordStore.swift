@@ -315,6 +315,93 @@ final class GameRecordStore {
         return record
     }
 
+    // MARK: - Multiplayer save
+
+    @discardableResult
+    func saveMultiplayerGame(endStats: MultiplayerEndStats) -> GameRecord {
+        let opponentRecords = endStats.opponents.map {
+            OpponentRecord(name: $0.displayName, emoji: $0.emoji, finishRank: $0.finishTitle, xpEarned: 0)
+        }
+        let xpGained = endStats.xpResult.totalXP
+
+        let record = GameRecord(
+            finishRank: endStats.myFinalTitle,
+            xpEarned: xpGained,
+            roundsPlayed: endStats.roundsPlayed,
+            roundsWon: endStats.roundsWon,
+            cardsPlayed: 0,
+            duration: 0,
+            highlight: endStats.highlight,
+            ruleSetUsed: Data(),
+            revolutionCount: endStats.revolutionCount,
+            eightStopCount: endStats.eightStopCount,
+            jokerPlayCount: 0,
+            threeSpadeCount: endStats.threeSpadeCount,
+            opponents: opponentRecords,
+            roundPointsTotal: endStats.myFinalPoints,
+            opponentBestPoints: endStats.opponentBestPoints,
+            difficulty: "online"
+        )
+        context.insert(record)
+
+        let levelBefore = profile.currentLevel
+        profile.totalXP += xpGained
+        if profile.prestigeLevel < LevelCalculator.maxPrestigeLevel {
+            profile.totalXP = min(profile.totalXP, LevelCalculator.prestigeThresholdXP)
+        }
+        profile.currentLevel = LevelCalculator.level(forTotalXP: profile.totalXP)
+        profile.highestLevelEver = max(profile.highestLevelEver, profile.currentLevel)
+
+        if profile.currentLevel >= 50 { profile.hasPrestigeBadge = true }
+
+        if profile.prestigeLevel > 0 && (1...10).contains(levelBefore) {
+            profile.prestigeXP += xpGained
+            while profile.prestigeXP >= LevelCalculator.prestigeXPPerLevel {
+                if profile.prestigeLevel < LevelCalculator.maxPrestigeLevel {
+                    profile.prestigeXP -= LevelCalculator.prestigeXPPerLevel
+                    profile.prestigeLevel += 1
+                    onPrestigeLevelReached(profile.prestigeLevel)
+                } else {
+                    profile.prestigeXP = LevelCalculator.prestigeXPPerLevel
+                    break
+                }
+            }
+        }
+
+        if profile.totalXP >= LevelCalculator.prestigeThresholdXP
+            && profile.prestigeLevel < LevelCalculator.maxPrestigeLevel
+            && !hasSeenPrestigePromptThisSession {
+            showPrestigePrompt = true
+        }
+
+        if profile.currentLevel > levelBefore {
+            let unlocks = UnlockRegistry.unlocks(forLevel: profile.currentLevel)
+            pendingLevelUpUnlocks = unlocks.isEmpty ? nil : unlocks
+        } else {
+            pendingLevelUpUnlocks = nil
+        }
+
+        if endStats.isFirstGameOfDay { profile.lastDailyBonusDate = Date() }
+
+        profile.roundFinishPositions += endStats.roundFinishPositions
+        profile.comebackCount += endStats.comebackCount
+        profile.comebackOpportunities += endStats.comebackOpportunities
+        profile.revolutionsTriggered += endStats.revolutionCount
+        profile.eightStopsTotal += endStats.eightStopCount
+        profile.threeSpadesTotal += endStats.threeSpadeCount
+        profile.gamesPlayedCount += 1
+        profile.totalRoundsPlayed += endStats.roundsPlayed
+        if endStats.myFinalPoints > endStats.opponentBestPoints { profile.gamesWonCount += 1 }
+        if endStats.roundsPlayed > 1 {
+            profile.multiRoundGamesPlayed += 1
+            if endStats.wasThreeRoundSweep { profile.sweepsAchieved += 1 }
+        }
+
+        try? context.save()
+        records = Self.fetchAllRecords(context: context)
+        return record
+    }
+
     // MARK: - HomeViewState
 
     var homeViewState: HomeViewState {

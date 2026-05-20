@@ -40,6 +40,7 @@ struct Lobby: Codable {
 struct RTDBPlayer: Codable {
     var displayName: String
     var emoji: String?
+    var title: String?
     var hand: [String]?
     var finishRank: Int?
     var connected: Bool?
@@ -134,6 +135,34 @@ extension Card {
 
         self = .regular(rank, suit)
     }
+}
+
+// MARK: - End-of-game stats (XP award input)
+
+struct MultiplayerEndStats {
+    struct OpponentResult {
+        let displayName: String
+        let emoji: String
+        let finishTitle: String
+        let finalPoints: Int
+    }
+
+    let myFinalTitle: String
+    let myFinalPoints: Int
+    let opponentBestPoints: Int
+    let roundsPlayed: Int
+    let roundsWon: Int
+    let revolutionCount: Int
+    let eightStopCount: Int
+    let threeSpadeCount: Int
+    let roundFinishPositions: [Int]
+    let comebackCount: Int
+    let comebackOpportunities: Int
+    let wasThreeRoundSweep: Bool
+    let isFirstGameOfDay: Bool
+    let xpResult: XPRewardCalculator.GameXPResult
+    let highlight: String
+    let opponents: [OpponentResult]
 }
 
 // MARK: - Errors

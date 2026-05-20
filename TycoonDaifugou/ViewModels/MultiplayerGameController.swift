@@ -46,6 +46,13 @@ final class MultiplayerGameController {
 
     private var emoteClearTasks: [String: Task<Void, Never>] = [:]
 
+    private(set) var xpAwarded = false
+    /// Cached when the game ends; read by the game-over overlay for XP display.
+    private(set) var gameEndStats: MultiplayerEndStats?
+    /// Player's XP before this game — set by the coordinator at game start.
+    private(set) var xpBeforeGame: Int = 0
+    private var lastDailyBonusDateAtStart: Date?
+
     let lobbyId: String
     let myUID: String
 
@@ -55,6 +62,13 @@ final class MultiplayerGameController {
         self.lobbyId = lobbyId
         self.myUID = myUID
         self.service = service
+    }
+
+    /// Called by the coordinator before the game starts so the overlay can show
+    /// accurate XP-before / level information without waiting for a save.
+    func configure(xpBefore: Int, lastDailyBonusDate: Date?) {
+        xpBeforeGame = xpBefore
+        lastDailyBonusDateAtStart = lastDailyBonusDate
     }
 
     // MARK: - Derived state
@@ -113,6 +127,11 @@ final class MultiplayerGameController {
                 self.buildRoundResult(for: newState.round, from: newState)
             }
             self.lastSeenIsFinished = newState.isFinished
+
+            // Cache end stats once the game is finished so the overlay can show XP.
+            if newState.isFinished && self.gameEndStats == nil {
+                self.gameEndStats = self.computeEndStats()
+            }
 
             if newState.currentPlayerUid != self.myUID {
                 self.selectedCards = []
@@ -226,6 +245,142 @@ final class MultiplayerGameController {
         case .commoner, .poor: return 10
         case .beggar:      return 0
         }
+    }
+
+    // MARK: - XP / end stats
+
+    /// Returns the cached end stats and marks XP as awarded so `saveMultiplayerGame`
+    /// is only called once. Returns nil if already awarded or game not finished.
+    func buildEndStats() -> MultiplayerEndStats? {
+        guard !xpAwarded else { return nil }
+        let stats = gameEndStats ?? computeEndStats()
+        gameEndStats = stats
+        xpAwarded = true
+        return stats
+    }
+
+    /// Pure computation — no side effects. Called both to pre-cache stats for the
+    /// overlay and as a fallback inside `buildEndStats()`.
+    private func computeEndStats() -> MultiplayerEndStats? {
+        guard let state, state.isFinished else { return nil }
+        let lastDailyBonusDate = lastDailyBonusDateAtStart
+
+        let playerCount = state.playerOrder.count
+        let totalRounds = state.round
+        let myPoints = cumulativePoints(for: myUID)
+
+        var myFinalTitle = "Commoner"
+        var roundsWon = 0
+        var comebackCount = 0
+        var comebackOpportunities = 0
+        var roundFinishPositions: [Int] = []
+
+        for round in 1...max(1, totalRounds) {
+            let key = "r\(round)"
+            guard let ranks = state.roundResults?[key],
+                  let myRank = ranks[myUID] else { continue }
+            let myTitle = Scoring.title(forFinishPosition: myRank - 1, playerCount: playerCount)
+
+            let position: Int
+            switch myTitle {
+            case .millionaire:     position = 1
+            case .rich:            position = 2
+            case .commoner, .poor: position = 3
+            case .beggar:          position = 4
+            }
+            roundFinishPositions.append(position)
+
+            if myTitle == .millionaire || myTitle == .rich { roundsWon += 1 }
+            if round == totalRounds { myFinalTitle = myTitle.displayName }
+
+            guard round > 1 else { continue }
+            let prevKey = "r\(round - 1)"
+            if let prevRanks = state.roundResults?[prevKey],
+               let prevMyRank = prevRanks[myUID] {
+                let prevTitle = Scoring.title(forFinishPosition: prevMyRank - 1, playerCount: playerCount)
+                if prevTitle == .poor || prevTitle == .beggar {
+                    comebackOpportunities += 1
+                    if myTitle == .millionaire || myTitle == .rich {
+                        comebackCount += 1
+                    }
+                }
+            }
+        }
+
+        let wasThreeRoundSweep = roundsWon == totalRounds && totalRounds == 3
+
+        let isFirstGameOfDay: Bool = {
+            guard let last = lastDailyBonusDate else { return true }
+            return Date().timeIntervalSince(last) >= 25 * 3600
+        }()
+
+        let revCount = state.revolutionEventCount ?? 0
+        let eightCount = state.eightStopEventCount ?? 0
+        let threeCount = state.threeSpadeEventCount ?? 0
+
+        let xpResult = XPRewardCalculator.compute(
+            cumulativePoints: myPoints,
+            revolutionsTriggered: revCount,
+            counterRevolutionsTriggered: 0,
+            jokersPlayed: 0,
+            wasThreeRoundSweep: wasThreeRoundSweep,
+            wasShutOut: myPoints == 0,
+            comebackRounds: comebackCount,
+            isFirstGameOfDay: isFirstGameOfDay
+        )
+
+        let opponents: [MultiplayerEndStats.OpponentResult] = state.playerOrder
+            .filter { $0 != myUID }
+            .map { uid in
+                let p = state.players[uid]
+                let lastKey = "r\(totalRounds)"
+                let finishTitle: String
+                if let ranks = state.roundResults?[lastKey], let opRank = ranks[uid] {
+                    finishTitle = Scoring.title(
+                        forFinishPosition: opRank - 1, playerCount: playerCount
+                    ).displayName
+                } else {
+                    finishTitle = "Commoner"
+                }
+                return MultiplayerEndStats.OpponentResult(
+                    displayName: p?.displayName ?? uid,
+                    emoji: p?.emoji ?? "🎴",
+                    finishTitle: finishTitle,
+                    finalPoints: cumulativePoints(for: uid)
+                )
+            }
+
+        let opponentBestPoints = opponents.map(\.finalPoints).max() ?? 0
+
+        let highlight: String
+        if threeCount > 0 {
+            highlight = threeCount == 1 ? "3♠ Reversal · Online" : "\(threeCount)× 3♠ Reversal · Online"
+        } else if revCount > 0 {
+            highlight = revCount == 1 ? "Revolution · Online" : "\(revCount)× Revolution · Online"
+        } else if eightCount > 0 {
+            highlight = eightCount == 1 ? "8-Stop · Online" : "\(eightCount)× 8-Stop · Online"
+        } else {
+            highlight = "\(totalRounds)-round online match · \(myFinalTitle) finish"
+        }
+
+        return MultiplayerEndStats(
+            myFinalTitle: myFinalTitle,
+            myFinalPoints: myPoints,
+            opponentBestPoints: opponentBestPoints,
+            roundsPlayed: totalRounds,
+            roundsWon: roundsWon,
+            revolutionCount: revCount,
+            eightStopCount: eightCount,
+            threeSpadeCount: threeCount,
+            roundFinishPositions: roundFinishPositions,
+            comebackCount: comebackCount,
+            comebackOpportunities: comebackOpportunities,
+            wasThreeRoundSweep: wasThreeRoundSweep,
+            isFirstGameOfDay: isFirstGameOfDay,
+            xpResult: xpResult,
+            highlight: highlight,
+            opponents: opponents
+        )
     }
 
     /// Builds a `RoundResult` for the given round using data already written to
