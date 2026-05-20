@@ -6,6 +6,7 @@ struct RootView: View {
     @State private var coordinator = NavigationCoordinator()
     @State private var selectedTab: AppTab = .home
     @State private var achievementManager = AchievementManager()
+    @State private var showSignInRequiredAlert = false
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncManager.self) private var syncManager
     @Environment(AuthService.self) private var authService
@@ -28,6 +29,14 @@ struct RootView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Progress will be lost.")
+        }
+        .alert(
+            "Account Required",
+            isPresented: $showSignInRequiredAlert
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("You need an account to play online. Sign in or create one in Settings.")
         }
         .environment(achievementManager)
         .onAppear {
@@ -63,6 +72,10 @@ struct RootView: View {
                         onCustomPlayTapped: { coordinator.startNewGame() },
                         onSettingsTapped: { coordinator.showSettings() },
                         onPlayOnlineTapped: {
+                            guard authService.isAuthenticated else {
+                                showSignInRequiredAlert = true
+                                return
+                            }
                             coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
                         }
                     )

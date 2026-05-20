@@ -330,7 +330,7 @@ final class GameRecordStore {
             roundsPlayed: endStats.roundsPlayed,
             roundsWon: endStats.roundsWon,
             cardsPlayed: 0,
-            duration: 0,
+            duration: endStats.duration,
             highlight: endStats.highlight,
             ruleSetUsed: Data(),
             revolutionCount: endStats.revolutionCount,
@@ -391,6 +391,7 @@ final class GameRecordStore {
         profile.threeSpadesTotal += endStats.threeSpadeCount
         profile.gamesPlayedCount += 1
         profile.totalRoundsPlayed += endStats.roundsPlayed
+        profile.totalDuration += endStats.duration
         if endStats.myFinalPoints > endStats.opponentBestPoints { profile.gamesWonCount += 1 }
         if endStats.roundsPlayed > 1 {
             profile.multiRoundGamesPlayed += 1
@@ -627,13 +628,16 @@ final class GameRecordStore {
     }
 
     private func makeRecentGameData(_ record: GameRecord) -> RecentGameRowData {
-        RecentGameRowData(
+        let dur = record.duration > 0 ? formatDuration(record.duration) : nil
+        return RecentGameRowData(
             rank: record.finishRank,
             xp: "+\(record.xpEarned)",
             points: record.roundPointsTotal,
             ago: timeAgo(record.date),
             medal: rankMedal(for: record.finishRank),
-            avatarEmoji: profile.emoji
+            avatarEmoji: profile.emoji,
+            duration: dur,
+            isOnline: record.difficulty == "online"
         )
     }
 

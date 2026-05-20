@@ -111,7 +111,7 @@ struct ProfileView: View {
     private var avatarWithBorder: some View {
         ZStack {
             if let border = profile.equippedBorder {
-                HoloBorderRing(diameter: 86, lineWidth: 5, color: border.color)
+                HoloBorderRing(diameter: 86, lineWidth: 5.5, color: border.color)
             }
 
             Circle()
