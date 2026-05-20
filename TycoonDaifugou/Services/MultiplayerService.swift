@@ -110,7 +110,22 @@ final class MultiplayerService {
                 Task { @MainActor in onChange(nil) }
                 return
             }
-            if let data = try? JSONSerialization.data(withJSONObject: value),
+            // RTDB coerces objects whose keys are all consecutive integers into
+            // NSArrays. Guard against this for `roundResults` (keyed "r1", "r2"
+            // now, but defensive in case of any leftover data in old format).
+            var root = value
+            if var dict = value as? [String: Any],
+               let arr = dict["roundResults"] as? [Any] {
+                var fixed: [String: Any] = [:]
+                for (i, item) in arr.enumerated() {
+                    if let item = item as? [String: Any], !item.isEmpty {
+                        fixed["r\(i)"] = item
+                    }
+                }
+                dict["roundResults"] = fixed.isEmpty ? nil : fixed
+                root = dict
+            }
+            if let data = try? JSONSerialization.data(withJSONObject: root),
                let state = try? JSONDecoder().decode(RTDBGameState.self, from: data) {
                 Task { @MainActor in onChange(state) }
             }

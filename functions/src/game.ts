@@ -71,6 +71,15 @@ function cardStrength(card: CardString): number {
   return RANK_STRENGTH[cardRankStr(card)] ?? -1;
 }
 
+/** For mixed hands (Joker + regular cards), the Joker acts as a wildcard matching
+ *  the regular cards' rank. So K+Joker = 2 Kings and should compare with King's
+ *  strength, not Joker's. Pure-Joker plays keep full Joker strength. */
+function effectiveStrength(cards: CardString[]): number {
+  const nonJokers = cards.filter((c) => !c.startsWith("JKR"));
+  if (nonJokers.length === 0) return RANK_STRENGTH["JKR"];
+  return cardStrength(nonJokers[0]);
+}
+
 // ---------------------------------------------------------------------------
 // initializeGame — called directly from setReady when all players are ready
 // ---------------------------------------------------------------------------
@@ -85,7 +94,7 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     eightStopEnabled: true,
     revolutionEnabled: true,
     bankruptcyEnabled: true,
-    threeSpadeReversalEnabled: false,
+    threeSpadeReversalEnabled: true,
     roundsPerGame: 3,
     jokerCount: 2,
     ...lobby.settings,
@@ -245,7 +254,7 @@ async function applyPlay(
   // Validate the play beats the current trick top
   if (currentTrick.length > 0) {
     const topPlay = currentTrick[currentTrick.length - 1];
-    validateBeats(cards, topPlay, state.isRevolutionActive, settings.threeSpadeReversalEnabled ?? false);
+    validateBeats(cards, topPlay, state.isRevolutionActive, settings.threeSpadeReversalEnabled ?? true);
   }
 
   const currentIndex = state.playerOrder.indexOf(uid);
@@ -256,24 +265,25 @@ async function applyPlay(
   const alreadyFinished = countFinished(state);
   const playerFinishRank = playerFinished ? alreadyFinished + 1 : null;
 
-  // Revolution: 4-of-a-kind flips the rank order if the rule is enabled
+  // Revolution: 4-of-a-kind (including Joker wildcard) flips rank order if enabled.
+  // A mixed play like 3×Nine + Joker = 4 Nines and must also trigger revolution.
   const nonJokers = cards.filter((c) => !c.startsWith("JKR"));
-  const isQuad = nonJokers.length === 4 && cards.length === 4;
+  const isQuad = cards.length === 4 && nonJokers.length > 0;
   const newRevolution =
-    isQuad && (settings.revolutionEnabled ?? false)
+    isQuad && (settings.revolutionEnabled ?? true)
       ? !state.isRevolutionActive
       : state.isRevolutionActive;
 
   // 8-Stop: all played cards are 8s → clear the trick, same player leads again
   const is8Stop =
-    (settings.eightStopEnabled ?? false) &&
+    (settings.eightStopEnabled ?? true) &&
     nonJokers.length > 0 &&
     nonJokers.every((c) => cardRankStr(c) === "8");
 
   // 3-Spade Reversal: solo 3♠ beating a solo Joker
   const topPlay = currentTrick.length > 0 ? currentTrick[currentTrick.length - 1] : null;
   const isThreeSpadeReversal =
-    (settings.threeSpadeReversalEnabled ?? false) &&
+    (settings.threeSpadeReversalEnabled ?? true) &&
     cards.length === 1 &&
     cards[0] === "3S" &&
     topPlay !== null &&
@@ -296,7 +306,7 @@ async function applyPlay(
   };
 
   // Increment event counters so clients can trigger animations reliably
-  if (isQuad && (settings.revolutionEnabled ?? false)) {
+  if (isQuad && (settings.revolutionEnabled ?? true)) {
     update["revolutionEventCount"] = (state.revolutionEventCount ?? 0) + 1;
   }
   if (isThreeSpadeReversal) {
@@ -327,8 +337,10 @@ async function applyPlay(
       effectiveRanks[beggar] = alreadyFinished + (playerFinished ? 2 : 1);
     }
 
-    // Persist this round's results so they survive the per-round finishRank reset
-    update[`roundResults/${state.round}`] = effectiveRanks;
+    // Persist this round's results so they survive the per-round finishRank reset.
+    // Use a non-integer key prefix ("r") to prevent RTDB from coercing this dict
+    // into a sparse array when clients read the snapshot.
+    update[`roundResults/r${state.round}`] = effectiveRanks;
 
     const maxRounds = settings.roundsPerGame ?? 3;
 
@@ -348,8 +360,13 @@ async function applyPlay(
         executeTrade(handsByUid, effectiveRanks, state.playerOrder.length);
       }
 
-      const rawStarterIndex = state.playerOrder.findIndex((pUid) => handsByUid[pUid]?.includes("3D"));
-      const newStarterIndex = rawStarterIndex >= 0 ? rawStarterIndex : 0;
+      // Rounds 2+: Beggar (last-place finisher) leads — mirrors Trading.swift startNextRound.
+      // Fall back to 3♦ holder only if no finish ranks are recorded (shouldn't happen).
+      const maxRank = Math.max(...Object.values(effectiveRanks));
+      const beggarUid = Object.entries(effectiveRanks).find(([, r]) => r === maxRank)?.[0];
+      const beggarIndex = beggarUid !== undefined ? state.playerOrder.indexOf(beggarUid) : -1;
+      const fallbackIndex = state.playerOrder.findIndex((pUid) => handsByUid[pUid]?.includes("3D"));
+      const newStarterIndex = beggarIndex >= 0 ? beggarIndex : (fallbackIndex >= 0 ? fallbackIndex : 0);
 
       state.playerOrder.forEach((pUid) => {
         update[`players/${pUid}/hand`] = handsByUid[pUid];
@@ -452,7 +469,13 @@ function validateBeats(
     return;
   }
 
-  // Solo Joker is beaten only by double Joker or 3♠ reversal (handled above)
+  // Solo Joker cannot be beaten by another solo Joker — mirrors Swift engine which
+  // rejects any play against an isSoloJoker top except the 3♠ reversal above.
+  if (topAllJokers && topPlay.length === 1 && playedAllJokers && played.length === 1) {
+    throw new HttpsError("failed-precondition", "A solo Joker cannot be beaten by another solo Joker");
+  }
+
+  // Solo Joker is beaten only by 3♠ reversal (handled above)
   if (topAllJokers && !playedAllJokers) {
     throw new HttpsError("failed-precondition", "Cannot beat a Joker play with regular cards");
   }
@@ -460,8 +483,8 @@ function validateBeats(
   // Joker always beats any regular hand
   if (playedAllJokers) return;
 
-  const playedStrength = cardStrength(played[0]);
-  const topStrength = cardStrength(topPlay[0]);
+  const playedStrength = effectiveStrength(played);
+  const topStrength = effectiveStrength(topPlay);
 
   const beats = revolutionActive
     ? playedStrength < topStrength
@@ -524,11 +547,11 @@ function executeTrade(
 
   const trades: Array<{ topUid: string; bottomUid: string; count: number }> = [];
 
-  // Tycoon (rank 1) ↔ Beggar (rank last): 1 card for 2-player, 2 cards otherwise
+  // Tycoon (rank 1) ↔ Beggar (rank last): always 2 cards — mirrors Trading.swift
   trades.push({
     topUid: byRank[0][0],
     bottomUid: byRank[byRank.length - 1][0],
-    count: playerCount === 2 ? 1 : 2,
+    count: 2,
   });
 
   // Millionaire (rank 2) ↔ Poor (rank 3) in 4-player only: 1 card

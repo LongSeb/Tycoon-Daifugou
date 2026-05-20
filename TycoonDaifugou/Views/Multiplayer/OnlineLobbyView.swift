@@ -36,6 +36,7 @@ struct OnlineLobbyView: View {
                 onGameStarted(id)
             } else if newStatus == "cancelled" || (oldStatus != nil && newStatus == nil) {
                 // Another player left, or the lobby document disappeared — reset to mode selection
+                gameStarted = false
                 lobbyVM.cleanupLocally()
             }
         }
