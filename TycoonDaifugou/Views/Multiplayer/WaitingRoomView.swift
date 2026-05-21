@@ -116,7 +116,7 @@ struct WaitingRoomView: View {
                     .overlay(Text(avatarEmoji).font(.system(size: 22)))
 
                 if let color = borderColor {
-                    HoloBorderRing(diameter: 44, lineWidth: 3, color: color)
+                    HoloBorderRing(diameter: 44, lineWidth: 3.3, color: color)
                 }
             }
 

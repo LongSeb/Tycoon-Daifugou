@@ -52,6 +52,7 @@ final class MultiplayerGameController {
     /// Player's XP before this game — set by the coordinator at game start.
     private(set) var xpBeforeGame: Int = 0
     private var lastDailyBonusDateAtStart: Date?
+    private var gameStartDate: Date?
 
     let lobbyId: String
     let myUID: String
@@ -109,6 +110,7 @@ final class MultiplayerGameController {
 
             // On first state receipt: seed cumulative points from prior rounds
             if self.lastSeenRound == 0 {
+                if self.gameStartDate == nil { self.gameStartDate = Date() }
                 self.lastSeenRound = newState.round
                 self.lastSeenIsFinished = newState.isFinished
                 self.seedCumulativePoints(from: newState)
@@ -363,6 +365,8 @@ final class MultiplayerGameController {
             highlight = "\(totalRounds)-round online match · \(myFinalTitle) finish"
         }
 
+        let duration = gameStartDate.map { Date().timeIntervalSince($0) } ?? 0
+
         return MultiplayerEndStats(
             myFinalTitle: myFinalTitle,
             myFinalPoints: myPoints,
@@ -379,7 +383,8 @@ final class MultiplayerGameController {
             isFirstGameOfDay: isFirstGameOfDay,
             xpResult: xpResult,
             highlight: highlight,
-            opponents: opponents
+            opponents: opponents,
+            duration: duration
         )
     }
 

@@ -23,7 +23,7 @@ struct MultiplayerGameView: View {
     @State private var prevCurrentPlayerUID = ""
     @State private var showEmotePicker = false
 
-    private let availableEmotes = ["😂", "🔥", "👍", "😤", "🙏"]
+    private let availableEmotes = ["🤣", "🥰", "😐", "🔥", "👍", "👎"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -245,16 +245,19 @@ struct MultiplayerGameView: View {
 
             // Avatar + card backs + name
             VStack(spacing: 3) {
-                Circle()
-                    .fill(Color.white.opacity(0.05))
-                    .overlay(
-                        Circle().strokeBorder(
-                            isActive ? Color.cardBlush.opacity(0.4) : Color.white.opacity(0.08),
-                            lineWidth: 1.5
+                ZStack {
+                    Circle()
+                        .fill(Color.white.opacity(0.05))
+                        .overlay(
+                            Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 2)
                         )
-                    )
-                    .frame(width: 42, height: 42)
-                    .overlay(Text(player?.emoji ?? "🎴").font(.system(size: 18)))
+                        .frame(width: 42, height: 42)
+                        .overlay(Text(player?.emoji ?? "🎴").font(.system(size: 18)))
+
+                    if let color = mpBorderColor(for: player?.borderID) {
+                        HoloBorderRing(diameter: 42, lineWidth: 3.3, color: color)
+                    }
+                }
 
                 HStack(spacing: 2) {
                     ForEach(0..<min(cardCount, 5), id: \.self) { _ in
@@ -1194,5 +1197,13 @@ struct MultiplayerGameView: View {
         case total: return "Beggar"
         default: return "Commoner"
         }
+    }
+
+    private func mpBorderColor(for borderID: String?) -> Color? {
+        guard let id = borderID else { return nil }
+        for unlock in UnlockRegistry.all {
+            if case .profileBorder(let b) = unlock.type, b.id == id { return b.color }
+        }
+        return nil
     }
 }

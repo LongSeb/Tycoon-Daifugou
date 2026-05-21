@@ -41,6 +41,7 @@ struct RTDBPlayer: Codable {
     var displayName: String
     var emoji: String?
     var title: String?
+    var borderID: String?
     var hand: [String]?
     var finishRank: Int?
     var connected: Bool?
@@ -163,6 +164,7 @@ struct MultiplayerEndStats {
     let xpResult: XPRewardCalculator.GameXPResult
     let highlight: String
     let opponents: [OpponentResult]
+    let duration: TimeInterval
 }
 
 // MARK: - Errors
