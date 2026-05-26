@@ -77,10 +77,15 @@ export interface RTDBGameState {
   roundResults?: Record<string, Record<string, number>>;
   /** Display name of the player who abandoned the game, if applicable. */
   abandonedBy?: string;
+  /** UID of the defending Millionaire for this round; null in round 1. */
+  defendingMillionaireUid?: string | null;
+  /** UID of the bankrupt player this round (null if bankruptcy has not triggered). */
+  bankruptedPlayerUid?: string | null;
   /** Monotonically incrementing counters — clients watch these to trigger animations. */
   eightStopEventCount?: number;
   revolutionEventCount?: number;
   threeSpadeEventCount?: number;
+  bankruptcyEventCount?: number;
   updatedAt: number;
 }
 
