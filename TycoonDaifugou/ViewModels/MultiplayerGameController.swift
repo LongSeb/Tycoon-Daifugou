@@ -98,6 +98,10 @@ final class MultiplayerGameController {
         state?.players[uid]?.finishRank
     }
 
+    var bankruptedPlayerUID: String? { state?.bankruptedPlayerUid }
+
+    func isBankrupt(_ uid: String) -> Bool { state?.bankruptedPlayerUid == uid }
+
     // MARK: - Listening
 
     func startListening() {

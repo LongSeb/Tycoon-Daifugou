@@ -3,9 +3,9 @@
 enum Bankruptcy {
 
     /// Whether the bankruptcy rule is in effect for the given configuration.
-    /// Requires at least 4 players.
+    /// Requires at least 3 players.
     static func isApplicable(ruleSet: RuleSet, playerCount: Int) -> Bool {
-        ruleSet.bankruptcy && playerCount >= 4
+        ruleSet.bankruptcy && playerCount >= 3
     }
 
     /// Whether the defending Millionaire should be bankrupted right now.

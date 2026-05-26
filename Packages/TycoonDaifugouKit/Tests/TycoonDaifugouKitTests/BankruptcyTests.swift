@@ -155,10 +155,10 @@ struct BankruptcyTests {
         #expect(state.allCards.count == totalCards, "Card count must be conserved (bankrupt hand included)")
     }
 
-    // MARK: Rule does not apply with fewer than 4 players
+    // MARK: 3-player bankruptcy
 
-    @Test("3-player game: bankruptcy rule never fires even when enabled")
-    func threePlayerBankruptcyDoesNotApply() throws {
+    @Test("3-player game: bankruptcy fires when defending Millionaire does not finish first")
+    func threePlayerBankruptcyTriggers() throws {
         let defender = Player(displayName: "Defender", hand: [.regular(.five, .clubs), .regular(.king, .clubs)])
         let winner = Player(displayName: "Winner", hand: [.regular(.two, .hearts)])
         let p2 = Player(displayName: "P2", hand: [.regular(.six, .clubs)])
@@ -178,7 +178,44 @@ struct BankruptcyTests {
         let next = try state.apply(.play(cards: [.regular(.two, .hearts)], by: winner.id))
 
         let defenderFinal = next.players.first { $0.id == defender.id }!
-        #expect(!defenderFinal.isBankrupt, "Bankruptcy must not fire with only 3 players")
+        #expect(defenderFinal.isBankrupt, "Bankruptcy must fire in 3-player when defending Millionaire does not finish first")
+    }
+
+    @Test("3-player bankruptcy: winner=Millionaire, remaining=Commoner, bankrupt=Beggar")
+    func threePlayerBankruptcyRolesCorrect() throws {
+        // winner goes out first, defender goes bankrupt, p2 is the lone remaining player.
+        let defender = Player(displayName: "Defender", hand: [.regular(.five, .clubs), .regular(.king, .clubs)])
+        let winner = Player(displayName: "Winner", hand: [.regular(.two, .hearts)])
+        let p2 = Player(displayName: "P2", hand: [.regular(.six, .clubs)])
+
+        let totalCards = [defender, winner, p2].flatMap { $0.hand }.count
+
+        let scores = Dictionary(uniqueKeysWithValues: [winner, defender, p2].map { ($0.id, 0) })
+        let state = GameState(
+            players: [winner, defender, p2],
+            deck: [],
+            currentPlayerIndex: 0,
+            phase: .playing,
+            ruleSet: RuleSet(bankruptcy: true),
+            round: 2,
+            scoresByPlayer: scores,
+            defendingMillionaireID: defender.id
+        )
+
+        // Winner plays their last card: bankruptcy fires immediately; round ends
+        // because only p2 is left as the lone non-bankrupt untitled player.
+        let next = try state.apply(.play(cards: [.regular(.two, .hearts)], by: winner.id))
+
+        #expect(next.phase == .roundEnded, "Round must end immediately in 3-player bankruptcy")
+
+        let finalWinner = next.players.first { $0.id == winner.id }!
+        let finalP2 = next.players.first { $0.id == p2.id }!
+        let finalDefender = next.players.first { $0.id == defender.id }!
+
+        #expect(finalWinner.currentTitle == .millionaire, "First finisher must be Millionaire/Tycoon")
+        #expect(finalP2.currentTitle == .commoner, "Remaining lone player must be Commoner")
+        #expect(finalDefender.currentTitle == .beggar, "Bankrupt defending Millionaire must be Beggar")
+        #expect(next.allCards.count == totalCards, "Card count must be conserved")
     }
 
     // MARK: Regression scenario

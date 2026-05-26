@@ -68,9 +68,12 @@ struct RTDBGameState: Codable {
 
     var roundResults: [String: [String: Int]]?
     var abandonedBy: String?
+    var defendingMillionaireUid: String?
+    var bankruptedPlayerUid: String?
     var eightStopEventCount: Int?
     var revolutionEventCount: Int?
     var threeSpadeEventCount: Int?
+    var bankruptcyEventCount: Int?
 
     var currentTrickSafe: [[String]] { currentTrick ?? [] }
     var isFinished: Bool { status == "finished" }

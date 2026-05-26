@@ -135,9 +135,12 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     matchType: lobby.matchType,
     settings,
     status: "in_progress",
+    defendingMillionaireUid: null,
+    bankruptedPlayerUid: null,
     eightStopEventCount: 0,
     revolutionEventCount: 0,
     threeSpadeEventCount: 0,
+    bankruptcyEventCount: 0,
     updatedAt: ServerValue.TIMESTAMP as number,
   };
 
@@ -189,8 +192,11 @@ async function applyPass(
   gameRef: Reference,
   state: RTDBGameState
 ): Promise<void> {
+  const bankruptedUid = state.bankruptedPlayerUid ?? null;
+  // Exclude finished and bankrupt players from the active count — mirrors Swift engine's
+  // activeOtherCount which uses !hand.isEmpty && !isBankrupt.
   const activePlayers = state.playerOrder.filter(
-    (u) => state.players[u].finishRank == null
+    (u) => state.players[u].finishRank == null && u !== bankruptedUid
   );
   const newPassCount = state.passCountSinceLastPlay + 1;
 
@@ -201,8 +207,13 @@ async function applyPass(
   let update: Record<string, unknown>;
 
   if (trickClears) {
-    // Give the lead back to whoever made the last play
-    const leadIndex = state.lastPlayedByIndex!;
+    // Give the lead back to whoever made the last play; if that player is
+    // finished or bankrupt, advance to the next active seat.
+    let leadIndex = state.lastPlayedByIndex!;
+    const leadUid = state.playerOrder[leadIndex];
+    if (state.players[leadUid]?.finishRank != null || leadUid === bankruptedUid) {
+      leadIndex = nextActivePlayerIndex(leadIndex, state.playerOrder, state.players, bankruptedUid);
+    }
     update = {
       currentPlayerIndex: leadIndex,
       currentPlayerUid: state.playerOrder[leadIndex],
@@ -215,7 +226,8 @@ async function applyPass(
     const nextIndex = nextActivePlayerIndex(
       state.currentPlayerIndex,
       state.playerOrder,
-      state.players
+      state.players,
+      bankruptedUid
     );
     update = {
       currentPlayerIndex: nextIndex,
@@ -266,6 +278,22 @@ async function applyPlay(
   const playerFinished = newHand.length === 0;
   const alreadyFinished = countFinished(state);
   const playerFinishRank = playerFinished ? alreadyFinished + 1 : null;
+  const playerCount = state.playerOrder.length;
+
+  // Bankruptcy: fires when the first finisher (rank 1) is not the defending Millionaire.
+  // Applies for 3+ players; mirrors Bankruptcy.shouldTrigger in the Swift engine.
+  const bankruptcyFires =
+    (settings.bankruptcyEnabled ?? true) &&
+    playerCount >= 3 &&
+    playerFinished &&
+    playerFinishRank === 1 &&
+    state.defendingMillionaireUid != null &&
+    uid !== state.defendingMillionaireUid;
+
+  // Carry forward any already-bankrupt player from earlier this round; or set it now.
+  const newBankruptedUid: string | null = bankruptcyFires
+    ? state.defendingMillionaireUid!
+    : (state.bankruptedPlayerUid ?? null);
 
   // Revolution: 4-of-a-kind (including Joker wildcard) flips rank order if enabled.
   // A mixed play like 3×Nine + Joker = 4 Nines and must also trigger revolution.
@@ -292,9 +320,10 @@ async function applyPlay(
     topPlay.length === 1 &&
     topPlay[0].startsWith("JKR");
 
-  // Players still active after this move
+  // Players still active after this move (bankrupt player excluded — they are done).
   const remainingActive = state.playerOrder.filter((u) => {
     if (u === uid) return !playerFinished;
+    if (newBankruptedUid && u === newBankruptedUid) return false;
     return state.players[u].finishRank == null;
   });
 
@@ -313,6 +342,10 @@ async function applyPlay(
   }
   if (isThreeSpadeReversal) {
     update["threeSpadeEventCount"] = (state.threeSpadeEventCount ?? 0) + 1;
+  }
+  if (bankruptcyFires) {
+    update["bankruptedPlayerUid"] = newBankruptedUid;
+    update["bankruptcyEventCount"] = (state.bankruptcyEventCount ?? 0) + 1;
   }
 
   if (playerFinished) {
@@ -337,6 +370,10 @@ async function applyPlay(
     if (remainingActive.length === 1) {
       const beggar = remainingActive[0];
       effectiveRanks[beggar] = alreadyFinished + (playerFinished ? 2 : 1);
+    }
+    // Bankrupt player always finishes last (Beggar).
+    if (newBankruptedUid && effectiveRanks[newBankruptedUid] == null) {
+      effectiveRanks[newBankruptedUid] = playerCount;
     }
 
     // Persist this round's results so they survive the per-round finishRank reset.
@@ -374,6 +411,9 @@ async function applyPlay(
       const fallbackIndex = state.playerOrder.findIndex((pUid) => handsByUid[pUid]?.includes("3D"));
       const newStarterIndex = beggarIndex >= 0 ? beggarIndex : (fallbackIndex >= 0 ? fallbackIndex : 0);
 
+      // The rank-1 finisher from this round defends their title next round.
+      const newDefendingUid = Object.entries(effectiveRanks).find(([, r]) => r === 1)?.[0] ?? null;
+
       state.playerOrder.forEach((pUid) => {
         update[`players/${pUid}/hand`] = handsByUid[pUid];
         update[`players/${pUid}/finishRank`] = null;
@@ -387,6 +427,8 @@ async function applyPlay(
       update["passCountSinceLastPlay"] = 0;
       update["isRevolutionActive"] = false;
       update["lastPlayedByIndex"] = null;
+      update["defendingMillionaireUid"] = newDefendingUid;
+      update["bankruptedPlayerUid"] = null;
     }
   } else if (is8Stop) {
     // Trick clears but the same player leads again
@@ -410,14 +452,15 @@ async function applyPlay(
       lastPlayedByIndex: null,
     };
   } else {
-    // Normal play: advance to the next active player
+    // Normal play: advance to the next active player (skipping bankrupt).
     const updatedPlayers = playerFinished
       ? { ...state.players, [uid]: { ...player, hand: newHand, finishRank: playerFinishRank } }
       : state.players;
     const nextIndex = nextActivePlayerIndex(
       currentIndex,
       state.playerOrder,
-      updatedPlayers
+      updatedPlayers,
+      newBankruptedUid
     );
     update = {
       ...update,
@@ -599,13 +642,15 @@ function executeTrade(
 function nextActivePlayerIndex(
   currentIndex: number,
   playerOrder: string[],
-  players: Record<string, RTDBPlayer | { finishRank: number | null }>
+  players: Record<string, RTDBPlayer | { finishRank: number | null }>,
+  bankruptedPlayerUid?: string | null
 ): number {
   const count = playerOrder.length;
   let next = (currentIndex + 1) % count;
-  // Skip players who have already finished; guard prevents infinite loop
+  // Skip players who have already finished or are bankrupt; guard prevents infinite loop
   for (let guard = 0; guard < count; guard++) {
-    if (players[playerOrder[next]]?.finishRank == null) break;
+    const uid = playerOrder[next];
+    if (players[uid]?.finishRank == null && uid !== bankruptedPlayerUid) break;
     next = (next + 1) % count;
   }
   return next;
