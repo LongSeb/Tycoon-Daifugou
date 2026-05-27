@@ -200,9 +200,20 @@ async function applyPass(
   );
   const newPassCount = state.passCountSinceLastPlay + 1;
 
+  // The player who made the last play doesn't need to pass — but only if they are still
+  // active (not finished, not bankrupt). If they finished on that play their slot is already
+  // excluded from activePlayers, so subtracting 1 would be an off-by-one.
+  const lastPlayedUid = state.lastPlayedByIndex != null
+    ? state.playerOrder[state.lastPlayedByIndex]
+    : null;
+  const lastPlayerStillActive = lastPlayedUid !== null &&
+    state.players[lastPlayedUid]?.finishRank == null &&
+    lastPlayedUid !== bankruptedUid;
+  const passesNeeded = activePlayers.length - (lastPlayerStillActive ? 1 : 0);
+
   // Trick clears when all other active players have passed
   const trickClears =
-    state.lastPlayedByIndex != null && newPassCount >= activePlayers.length - 1;
+    state.lastPlayedByIndex != null && newPassCount >= passesNeeded;
 
   let update: Record<string, unknown>;
 
@@ -431,22 +442,35 @@ async function applyPlay(
       update["bankruptedPlayerUid"] = null;
     }
   } else if (is8Stop) {
-    // Trick clears but the same player leads again
+    // Trick clears but the same player leads again — unless they just finished, in which
+    // case advance to the next active seat (same logic as when a finished player wins a trick).
+    const updatedPlayersFor8Stop = playerFinished
+      ? { ...state.players, [uid]: { ...player, hand: newHand, finishRank: playerFinishRank } }
+      : state.players;
+    const eightStopLeadIndex = playerFinished
+      ? nextActivePlayerIndex(currentIndex, state.playerOrder, updatedPlayersFor8Stop, newBankruptedUid)
+      : currentIndex;
     update = {
       ...update,
-      currentPlayerIndex: currentIndex,
-      currentPlayerUid: uid,
+      currentPlayerIndex: eightStopLeadIndex,
+      currentPlayerUid: state.playerOrder[eightStopLeadIndex],
       currentTrick: [],
       passCountSinceLastPlay: 0,
       lastPlayedByIndex: null,
       eightStopEventCount: (state.eightStopEventCount ?? 0) + 1,
     };
   } else if (isThreeSpadeReversal) {
-    // Trick clears; the 3♠ player wins the lead
+    // Trick clears; the 3♠ player wins the lead — unless they finished on this play.
+    const updatedPlayersFor3S = playerFinished
+      ? { ...state.players, [uid]: { ...player, hand: newHand, finishRank: playerFinishRank } }
+      : state.players;
+    const threeSpadeLeadIndex = playerFinished
+      ? nextActivePlayerIndex(currentIndex, state.playerOrder, updatedPlayersFor3S, newBankruptedUid)
+      : currentIndex;
     update = {
       ...update,
-      currentPlayerIndex: currentIndex,
-      currentPlayerUid: uid,
+      currentPlayerIndex: threeSpadeLeadIndex,
+      currentPlayerUid: state.playerOrder[threeSpadeLeadIndex],
       currentTrick: [],
       passCountSinceLastPlay: 0,
       lastPlayedByIndex: null,
