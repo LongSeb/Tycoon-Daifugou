@@ -15,6 +15,8 @@ struct MultiplayerGameView: View {
     @State private var lastKnownEightStopCount: Int = 0
     @State private var showThreeSpadeBanner = false
     @State private var lastKnownThreeSpadeCount: Int = 0
+    @State private var showBankruptcyBanner = false
+    @State private var bankruptcyBannerName = ""
     @State private var showTrickWinnerOverlay = false
     @State private var trickWinnerText = ""
     @State private var pileExitCards: [[String]] = []
@@ -108,6 +110,18 @@ struct MultiplayerGameView: View {
             Task {
                 try? await Task.sleep(nanoseconds: 1_400_000_000)
                 showThreeSpadeBanner = false
+            }
+        }
+        .onChange(of: controller.state?.bankruptcyEventCount) { old, new in
+            guard let old, let new, new > old else { return }
+            if let uid = controller.bankruptedPlayerUID {
+                bankruptcyBannerName = controller.displayName(for: uid)
+            }
+            showBankruptcyBanner = true
+            HapticManager.cardTap()
+            Task {
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                showBankruptcyBanner = false
             }
         }
         .onChange(of: controller.isMyTurn) { _, isMyTurn in
@@ -204,11 +218,14 @@ struct MultiplayerGameView: View {
     private func mpOpponentPanel(uid: String, state: RTDBGameState, tint: Color, isFirst: Bool, isLast: Bool) -> some View {
         let player = state.players[uid]
         let isActive = state.currentPlayerUid == uid
-        let cardCount = player?.handSafe.count ?? 0
+        let isBankrupt = controller.isBankrupt(uid)
+        let cardCount = isBankrupt ? 0 : (player?.handSafe.count ?? 0)
         let total = state.playerOrder.count
-        let rankLabel = player?.finishRank.map { finishRankLabel($0, total: total).uppercased() }
-            ?? controller.carryOverTitle(for: uid)?.uppercased()
-            ?? "COMMONER"
+        let rankLabel: String = {
+            if isBankrupt { return "BANKRUPT" }
+            if let rank = player?.finishRank { return finishRankLabel(rank, total: total).uppercased() }
+            return controller.carryOverTitle(for: uid)?.uppercased() ?? "COMMONER"
+        }()
 
         return ZStack(alignment: .top) {
             tint
@@ -221,12 +238,12 @@ struct MultiplayerGameView: View {
                     .tracking(0.8)
                 Text("\(cardCount)")
                     .font(.custom("Fraunces-9ptBlackItalic", size: 20))
-                    .foregroundStyle(Color.textPrimary)
+                    .foregroundStyle(isBankrupt ? Color.white.opacity(0.35) : Color.textPrimary)
                     .contentTransition(.numericText())
                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: cardCount)
                 Text(rankLabel)
                     .font(.custom("InstrumentSans-Regular", size: 7).weight(.semibold))
-                    .foregroundStyle(isActive ? Color.cardBlush : Color.white.opacity(0.3))
+                    .foregroundStyle(isBankrupt ? Color.cardBlush.opacity(0.6) : (isActive ? Color.cardBlush : Color.white.opacity(0.3)))
                     .tracking(0.4)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -253,8 +270,10 @@ struct MultiplayerGameView: View {
                         )
                         .frame(width: 42, height: 42)
                         .overlay(Text(player?.emoji ?? "🎴").font(.system(size: 18)))
+                        .saturation(isBankrupt ? 0 : 1)
+                        .opacity(isBankrupt ? 0.4 : 1)
 
-                    if let color = mpBorderColor(for: player?.borderID) {
+                    if let color = mpBorderColor(for: player?.borderID), !isBankrupt {
                         HoloBorderRing(diameter: 42, lineWidth: 3.3, color: color)
                     }
                 }
@@ -273,11 +292,12 @@ struct MultiplayerGameView: View {
 
                 Text((player?.displayName ?? uid).uppercased())
                     .font(.custom("InstrumentSans-Regular", size: 8).weight(.semibold))
-                    .foregroundStyle(isActive ? Color.cardBlush.opacity(0.45) : Color.white.opacity(0.25))
+                    .foregroundStyle(isBankrupt ? Color.white.opacity(0.15) : (isActive ? Color.cardBlush.opacity(0.45) : Color.white.opacity(0.25)))
                     .tracking(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 10)
+            .saturation(isBankrupt ? 0 : 1)
         }
         .overlay(
             UnevenRoundedRectangle(
@@ -785,6 +805,29 @@ struct MultiplayerGameView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.8), value: showThreeSpadeBanner)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).zIndex(21)
+
+            // Bankruptcy
+            ZStack {
+                VStack(spacing: 5) {
+                    Text("Bankrupt!")
+                        .font(.custom("Fraunces-9ptBlackItalic", size: 38))
+                        .foregroundStyle(Color.white)
+                    Text("\(bankruptcyBannerName.uppercased()) ELIMINATED")
+                        .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
+                        .foregroundStyle(Color.cardBlush.opacity(0.7))
+                        .tracking(2.5)
+                }
+                .padding(.horizontal, 34).padding(.vertical, 17)
+                .background(Color.tycoonSurface)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.cardBlush.opacity(0.25), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: Color.black.opacity(0.85), radius: 22, x: 0, y: 12)
+                .opacity(showBankruptcyBanner ? 1 : 0)
+                .scaleEffect(showBankruptcyBanner ? 1 : 0.88)
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: showBankruptcyBanner)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).zIndex(22)
 
             // Trick winner
             ZStack {
