@@ -17,7 +17,7 @@ import type {
 // ---------------------------------------------------------------------------
 const RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"] as const;
 const SUITS = ["C", "D", "H", "S"] as const;
-const RANK_STRENGTH: Record<string, number> = Object.fromEntries(
+export const RANK_STRENGTH: Record<string, number> = Object.fromEntries(
   RANKS.map((r, i) => [r, i])
 );
 RANK_STRENGTH["JKR"] = RANKS.length; // Joker beats everything
@@ -62,19 +62,19 @@ function dealCards(deck: CardString[], playerCount: number): CardString[][] {
   return hands;
 }
 
-function cardRankStr(card: CardString): string {
+export function cardRankStr(card: CardString): string {
   if (card.startsWith("JKR")) return "JKR";
   return card.slice(0, -1); // strip the suit initial
 }
 
-function cardStrength(card: CardString): number {
+export function cardStrength(card: CardString): number {
   return RANK_STRENGTH[cardRankStr(card)] ?? -1;
 }
 
 /** For mixed hands (Joker + regular cards), the Joker acts as a wildcard matching
  *  the regular cards' rank. So K+Joker = 2 Kings and should compare with King's
  *  strength, not Joker's. Pure-Joker plays keep full Joker strength. */
-function effectiveStrength(cards: CardString[]): number {
+export function effectiveStrength(cards: CardString[]): number {
   const nonJokers = cards.filter((c) => !c.startsWith("JKR"));
   if (nonJokers.length === 0) return RANK_STRENGTH["JKR"];
   return cardStrength(nonJokers[0]);
@@ -116,11 +116,14 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
       title: p.title,
       ...(p.borderID && { borderID: p.borderID }),
       ...(p.equippedSkinID && { equippedSkinID: p.equippedSkinID }),
+      ...(p.isBot && { isBot: true }),
       hand: hands[i],
       finishRank: null,
       connected: true,
     };
   });
+
+  const botUIDs = lobby.players.filter((p) => p.isBot).map((p) => p.uid);
 
   const gameState: RTDBGameState = {
     phase: "playing",
@@ -142,6 +145,7 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     revolutionEventCount: 0,
     threeSpadeEventCount: 0,
     bankruptcyEventCount: 0,
+    ...(botUIDs.length > 0 && { botUIDs }),
     updatedAt: ServerValue.TIMESTAMP as number,
   };
 
@@ -189,7 +193,7 @@ export const submitAction = onCall(async (request) => {
 // ---------------------------------------------------------------------------
 // applyPass
 // ---------------------------------------------------------------------------
-async function applyPass(
+export async function applyPass(
   gameRef: Reference,
   state: RTDBGameState
 ): Promise<void> {
@@ -255,7 +259,7 @@ async function applyPass(
 // ---------------------------------------------------------------------------
 // applyPlay
 // ---------------------------------------------------------------------------
-async function applyPlay(
+export async function applyPlay(
   gameRef: Reference,
   state: RTDBGameState,
   uid: string,

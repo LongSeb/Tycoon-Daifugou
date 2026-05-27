@@ -19,6 +19,7 @@ export interface LobbyPlayer {
   title?: string;
   borderID?: string;
   equippedSkinID?: string;
+  isBot?: boolean;
 }
 
 /** Mirrors the RuleSet struct in TycoonDaifugouKit. */
@@ -52,6 +53,7 @@ export interface RTDBPlayer {
   title?: string;
   borderID?: string;
   equippedSkinID?: string;
+  isBot?: boolean;
   hand: CardString[];
   /** 1-indexed finishing position this round (1 = Tycoon). null = still playing. */
   finishRank: number | null;
@@ -83,6 +85,8 @@ export interface RTDBGameState {
   defendingMillionaireUid?: string | null;
   /** UID of the bankrupt player this round (null if bankruptcy has not triggered). */
   bankruptedPlayerUid?: string | null;
+  /** UIDs of bot players in this game; absent when no bots are present. */
+  botUIDs?: string[];
   /** Monotonically incrementing counters — clients watch these to trigger animations. */
   eightStopEventCount?: number;
   revolutionEventCount?: number;

@@ -72,6 +72,10 @@ final class MultiplayerService {
         ])
     }
 
+    func fillWithBots(lobbyId: String) async throws {
+        _ = try await functions.httpsCallable("fillWithBots").call(["lobbyId": lobbyId])
+    }
+
     func leaveLobby(lobbyId: String) async throws {
         _ = try await functions.httpsCallable("leaveLobby").call(["lobbyId": lobbyId])
     }
