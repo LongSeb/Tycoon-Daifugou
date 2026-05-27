@@ -113,7 +113,7 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     players[p.uid] = {
       displayName: p.displayName,
       emoji: p.emoji ?? "🎴",
-      title: p.title,
+      ...(p.title && { title: p.title }),
       ...(p.borderID && { borderID: p.borderID }),
       ...(p.equippedSkinID && { equippedSkinID: p.equippedSkinID }),
       ...(p.isBot && { isBot: true }),
