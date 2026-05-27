@@ -129,8 +129,8 @@ export const handleBotTurn = onValueWritten(
     if (botUIDs.length === 0) return;
     if (!botUIDs.includes(after.currentPlayerUid)) return;
 
-    // Simulate thinking time (1.5 – 3.5 seconds)
-    const delay = 1500 + Math.random() * 2000;
+    // Simulate thinking time (0.9 – 2.75 seconds)
+    const delay = 900 + Math.random() * 1850;
     await new Promise((r) => setTimeout(r, delay));
 
     // Re-read state — bail if the turn has already moved on
