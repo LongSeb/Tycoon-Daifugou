@@ -101,6 +101,14 @@ enum UnlockRegistry {
             color: Color(hex: "#171616"), isFoil: true, isDark: true)),   displayName: "Card Skin: Shiny Black"),
     ]
 
+    static let defaultSkin = CardSkin(id: "default", name: "Cream", color: .cardCream, isFoil: false)
+
+    static func skin(withID id: String) -> CardSkin? {
+        all.compactMap {
+            if case .cardSkin(let s) = $0.type { return s } else { return nil }
+        }.first { $0.id == id }
+    }
+
     static func unlocks(upToLevel level: Int) -> [UnlockDefinition] {
         all.filter { $0.level <= level }
     }

@@ -21,6 +21,8 @@ struct MultiplayerGameView: View {
     @State private var trickWinnerText = ""
     @State private var pileExitCards: [[String]] = []
     @State private var pileExitAnimating = false
+    @State private var pileTopSkin: CardSkin = UnlockRegistry.defaultSkin
+    @State private var trickSkinHistory: [CardSkin] = []
     @State private var prevTrick: [[String]] = []
     @State private var prevCurrentPlayerUID = ""
     @State private var showEmotePicker = false
@@ -81,6 +83,13 @@ struct MultiplayerGameView: View {
         }
         .onChange(of: controller.state?.currentTrick) { old, new in
             onTrickChange(old: old ?? [], new: new ?? [])
+        }
+        .onChange(of: controller.state?.lastPlayedByIndex) { _, newIndex in
+            if let uid = controller.lastPlayedByUID {
+                let skin = controller.skin(for: uid)
+                pileTopSkin = skin
+                trickSkinHistory.append(skin)
+            }
         }
         .onChange(of: controller.state?.revolutionEventCount) { old, new in
             guard let old, let new, new > old else { return }
@@ -279,9 +288,10 @@ struct MultiplayerGameView: View {
                 }
 
                 HStack(spacing: 2) {
+                    let opponentSkin = controller.skin(for: uid)
                     ForEach(0..<min(cardCount, 5), id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
+                            .fill(opponentSkin.color.opacity(0.75))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
@@ -342,7 +352,11 @@ struct MultiplayerGameView: View {
                     if let cardStr = play.first, let card = Card(serverString: cardStr) {
                         let stepsBack = priors.count - idx
                         let s = CGFloat(stepsBack)
-                        PlayingCardView(card: card, style: .pile)
+                        let trickIndex = trick.count - 1 - priors.count + idx
+                        let priorSkin = trickIndex >= 0 && trickIndex < trickSkinHistory.count
+                            ? trickSkinHistory[trickIndex]
+                            : UnlockRegistry.defaultSkin
+                        PlayingCardView(card: card, style: .pile, skin: priorSkin)
                             .opacity(1.0)
                             .offset(x: -s * 14, y: -s * 5)
                             .rotationEffect(.degrees(-Double(stepsBack) * 6))
@@ -356,7 +370,7 @@ struct MultiplayerGameView: View {
                     ForEach(Array(top.enumerated()), id: \.element) { index, cardStr in
                         if let card = Card(serverString: cardStr) {
                             let slot = pileSlot(index: index, cards: top)
-                            PlayingCardView(card: card, style: .pile)
+                            PlayingCardView(card: card, style: .pile, skin: pileTopSkin)
                                 .offset(x: slot.x, y: slot.y)
                                 .rotationEffect(.degrees(slot.rotation))
                                 .zIndex(slot.z)
@@ -412,7 +426,7 @@ struct MultiplayerGameView: View {
             ForEach(Array(top.enumerated()), id: \.element) { index, cardStr in
                 if let card = Card(serverString: cardStr) {
                     let slot = pileSlot(index: index, cards: top)
-                    PlayingCardView(card: card, style: .pile)
+                    PlayingCardView(card: card, style: .pile, skin: pileTopSkin)
                         .offset(x: slot.x, y: slot.y)
                         .rotationEffect(.degrees(slot.rotation))
                         .zIndex(slot.z)
@@ -640,7 +654,7 @@ struct MultiplayerGameView: View {
                             let isSelected = controller.selectedCards.contains(cardStr)
 
                             if let card = Card(serverString: cardStr) {
-                                PlayingCardView(card: card, style: .hand, isSelected: isSelected)
+                                PlayingCardView(card: card, style: .hand, isSelected: isSelected, skin: controller.mySkin)
                                     .rotationEffect(.degrees(tilt))
                                     .offset(y: isSelected ? -lift : 0)
                                     .zIndex(isSelected ? 20 : Double(i))
@@ -683,7 +697,7 @@ struct MultiplayerGameView: View {
                         let liftOffset: CGFloat = isSelected ? -lift : 0
 
                         if let card = Card(serverString: cardStr) {
-                            PlayingCardView(card: card, style: .hand, isSelected: isSelected)
+                            PlayingCardView(card: card, style: .hand, isSelected: isSelected, skin: controller.mySkin)
                                 .position(x: x + cardW / 2, y: y + liftOffset + cardH / 2)
                                 .rotationEffect(.degrees(Double(angle)))
                                 .zIndex(isSelected ? 20 : Double(i))
@@ -1139,6 +1153,7 @@ struct MultiplayerGameView: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             pileExitCards = []
             pileExitAnimating = false
+            trickSkinHistory = []
         }
     }
 

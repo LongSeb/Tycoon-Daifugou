@@ -19,6 +19,7 @@ export const createLobby = onCall(async (request) => {
   const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
   const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
   const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
+  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
   const inviteCode = generateCode();
 
   const lobby: Lobby = {
@@ -26,7 +27,7 @@ export const createLobby = onCall(async (request) => {
     matchType: "private",
     inviteCode,
     hostUid: uid,
-    players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }) }],
+    players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }],
     maxPlayers: request.data.maxPlayers ?? 2,
     createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
     settings: request.data.settings ?? {},
@@ -52,6 +53,7 @@ export const joinWithCode = onCall(async (request) => {
   const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
   const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
   const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
+  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
   const { inviteCode } = request.data as { inviteCode: string };
 
   if (!inviteCode || typeof inviteCode !== "string") {
@@ -77,7 +79,7 @@ export const joinWithCode = onCall(async (request) => {
     return { lobbyId: lobbyRef.id };
   }
 
-  const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }) }];
+  const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }];
   const isFull = updated.length >= lobby.maxPlayers;
 
   await lobbyRef.update({ players: updated, status: isFull ? "full" : "waiting" });
@@ -99,6 +101,7 @@ export const joinQueue = onCall(async (request) => {
   const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
   const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
   const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
+  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
   const maxPlayers: 2 | 3 | 4 = request.data.maxPlayers ?? 2;
 
   const snap = await getFirestore()
@@ -120,7 +123,7 @@ export const joinQueue = onCall(async (request) => {
       return { lobbyId: lobbyRef.id };
     }
 
-    const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }) }];
+    const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }];
     const isFull = updated.length >= lobby.maxPlayers;
     await lobbyRef.update({ players: updated, status: isFull ? "full" : "waiting" });
   } else {
@@ -129,7 +132,7 @@ export const joinQueue = onCall(async (request) => {
       matchType: "random",
       inviteCode: null,
       hostUid: uid,
-      players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }) }],
+      players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }],
       maxPlayers,
       createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
       settings: {},

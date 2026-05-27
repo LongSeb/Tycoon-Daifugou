@@ -18,6 +18,7 @@ export interface LobbyPlayer {
   emoji?: string;
   title?: string;
   borderID?: string;
+  equippedSkinID?: string;
 }
 
 /** Mirrors the RuleSet struct in TycoonDaifugouKit. */
@@ -50,6 +51,7 @@ export interface RTDBPlayer {
   emoji: string;
   title?: string;
   borderID?: string;
+  equippedSkinID?: string;
   hand: CardString[];
   /** 1-indexed finishing position this round (1 = Tycoon). null = still playing. */
   finishRank: number | null;
