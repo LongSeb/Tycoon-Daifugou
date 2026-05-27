@@ -20,6 +20,7 @@ struct LobbyPlayer: Codable {
     var emoji: String?
     var title: String?
     var borderID: String?
+    var equippedSkinID: String?
 }
 
 struct Lobby: Codable {
@@ -42,6 +43,7 @@ struct RTDBPlayer: Codable {
     var emoji: String?
     var title: String?
     var borderID: String?
+    var equippedSkinID: String?
     var hand: [String]?
     var finishRank: Int?
     var connected: Bool?

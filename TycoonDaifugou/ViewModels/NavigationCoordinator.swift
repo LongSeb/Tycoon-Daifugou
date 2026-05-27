@@ -36,7 +36,8 @@ final class NavigationCoordinator {
         let emoji = store?.profile.emoji ?? "😎"
         let title = store?.profile.equippedTitleID ?? "Commoner"
         let borderID = store?.profile.equippedBorderID
-        lobbyViewModel = LobbyViewModel(service: service, myUID: myUID, displayName: displayName, emoji: emoji, title: title, borderID: borderID)
+        let skinID = store?.profile.equippedSkinID
+        lobbyViewModel = LobbyViewModel(service: service, myUID: myUID, displayName: displayName, emoji: emoji, title: title, borderID: borderID, skinID: skinID)
         path = [.onlineLobby]
     }
 

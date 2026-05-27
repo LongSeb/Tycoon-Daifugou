@@ -33,14 +33,16 @@ final class LobbyViewModel {
     let playerEmoji: String
     let playerTitle: String
     let playerBorderID: String?
+    let playerSkinID: String?
 
-    init(service: MultiplayerService, myUID: String?, displayName: String = "Player", emoji: String = "😎", title: String = "Commoner", borderID: String? = nil) {
+    init(service: MultiplayerService, myUID: String?, displayName: String = "Player", emoji: String = "😎", title: String = "Commoner", borderID: String? = nil, skinID: String? = nil) {
         self.service = service
         self.myUID = myUID
         self.playerDisplayName = displayName
         self.playerEmoji = emoji
         self.playerTitle = title
         self.playerBorderID = borderID
+        self.playerSkinID = skinID
     }
 
     var lobbyId: String? {
@@ -62,7 +64,7 @@ final class LobbyViewModel {
 
     func joinQuickPlay() {
         startSearch {
-            try await self.service.joinQueue(maxPlayers: self.playerCount, displayName: self.playerDisplayName, emoji: self.playerEmoji, title: self.playerTitle, borderID: self.playerBorderID)
+            try await self.service.joinQueue(maxPlayers: self.playerCount, displayName: self.playerDisplayName, emoji: self.playerEmoji, title: self.playerTitle, borderID: self.playerBorderID, skinID: self.playerSkinID)
         } onSuccess: { id in
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
@@ -74,7 +76,7 @@ final class LobbyViewModel {
         searchTask?.cancel()
         searchTask = Task {
             do {
-                let (id, code) = try await service.createLobby(maxPlayers: playerCount, displayName: playerDisplayName, emoji: playerEmoji, title: playerTitle, borderID: playerBorderID)
+                let (id, code) = try await service.createLobby(maxPlayers: playerCount, displayName: playerDisplayName, emoji: playerEmoji, title: playerTitle, borderID: playerBorderID, skinID: playerSkinID)
                 guard !Task.isCancelled else { return }
                 phase = .inLobby(lobbyId: id, inviteCode: code)
                 service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
@@ -90,7 +92,7 @@ final class LobbyViewModel {
         let code = inviteCodeInput.trimmingCharacters(in: .whitespaces)
         guard !code.isEmpty else { return }
         startSearch {
-            try await self.service.joinWithCode(code, displayName: self.playerDisplayName, emoji: self.playerEmoji, title: self.playerTitle, borderID: self.playerBorderID)
+            try await self.service.joinWithCode(code, displayName: self.playerDisplayName, emoji: self.playerEmoji, title: self.playerTitle, borderID: self.playerBorderID, skinID: self.playerSkinID)
         } onSuccess: { id in
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }

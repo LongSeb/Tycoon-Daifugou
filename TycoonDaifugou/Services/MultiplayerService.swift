@@ -27,9 +27,10 @@ final class MultiplayerService {
 
     // MARK: - Callable functions
 
-    func createLobby(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?) async throws -> (lobbyId: String, inviteCode: String) {
+    func createLobby(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> (lobbyId: String, inviteCode: String) {
         var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title]
         if let borderID { params["borderID"] = borderID }
+        if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("createLobby").call(params)
         guard let data = result.data as? [String: Any],
               let lobbyId = data["lobbyId"] as? String,
@@ -38,9 +39,10 @@ final class MultiplayerService {
         return (lobbyId, inviteCode)
     }
 
-    func joinWithCode(_ code: String, displayName: String, emoji: String, title: String, borderID: String?) async throws -> String {
+    func joinWithCode(_ code: String, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
         var params: [String: Any] = ["inviteCode": code, "displayName": displayName, "emoji": emoji, "title": title]
         if let borderID { params["borderID"] = borderID }
+        if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinWithCode").call(params)
         guard let data = result.data as? [String: Any],
               let lobbyId = data["lobbyId"] as? String
@@ -48,9 +50,10 @@ final class MultiplayerService {
         return lobbyId
     }
 
-    func joinQueue(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?) async throws -> String {
+    func joinQueue(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
         var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title]
         if let borderID { params["borderID"] = borderID }
+        if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinQueue").call(params)
         guard let data = result.data as? [String: Any],
               let lobbyId = data["lobbyId"] as? String

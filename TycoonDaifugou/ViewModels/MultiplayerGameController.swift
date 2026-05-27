@@ -86,6 +86,22 @@ final class MultiplayerGameController {
 
     var topPlay: [String]? { currentTrick.last }
 
+    var lastPlayedByUID: String? {
+        guard let index = state?.lastPlayedByIndex,
+              let order = state?.playerOrder,
+              index < order.count else { return nil }
+        return order[index]
+    }
+
+    var mySkin: CardSkin { skin(for: myUID) }
+
+    func skin(for uid: String) -> CardSkin {
+        guard let skinID = state?.players[uid]?.equippedSkinID else {
+            return UnlockRegistry.defaultSkin
+        }
+        return UnlockRegistry.skin(withID: skinID) ?? UnlockRegistry.defaultSkin
+    }
+
     func displayName(for uid: String) -> String {
         state?.players[uid]?.displayName ?? uid
     }
