@@ -47,14 +47,12 @@ struct OnlineLobbyView: View {
 
     private func modeSelectionContent(vm: LobbyViewModel) -> some View {
         @Bindable var vm = vm
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                playerCountPicker(vm: vm)
-                actionButtons(vm: vm)
-                    .padding(.top, 8)
-            }
-            .padding(.bottom, 40)
+        return VStack(alignment: .leading, spacing: 0) {
+            header
+            playerCountPicker(vm: vm)
+            actionButtons(vm: vm)
+                .padding(.top, 8)
+            Spacer()
         }
     }
 

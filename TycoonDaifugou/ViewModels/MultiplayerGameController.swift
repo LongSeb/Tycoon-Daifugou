@@ -337,14 +337,16 @@ final class MultiplayerGameController {
         }()
 
         let revCount = state.revolutionEventCount ?? 0
+        let counterRevCount = state.counterRevolutionEventCount ?? 0
         let eightCount = state.eightStopEventCount ?? 0
         let threeCount = state.threeSpadeEventCount ?? 0
+        let jokerCount = state.jokerPlayedCount ?? 0
 
         let xpResult = XPRewardCalculator.compute(
             cumulativePoints: myPoints,
-            revolutionsTriggered: revCount,
-            counterRevolutionsTriggered: 0,
-            jokersPlayed: 0,
+            revolutionsTriggered: revCount - counterRevCount,
+            counterRevolutionsTriggered: counterRevCount,
+            jokersPlayed: jokerCount,
             wasThreeRoundSweep: wasThreeRoundSweep,
             wasShutOut: myPoints == 0,
             comebackRounds: comebackCount,

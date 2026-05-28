@@ -90,7 +90,7 @@ final class PlayerProfile {
         var titles = UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
             if case .title(let t) = $0.type { return t } else { return nil }
         }
-        if isBetaTester { titles.insert("Beta Tester", at: 0) }
+        if isBetaTester { titles.insert("★ Beta Tester", at: 0) }
         return titles
     }
 

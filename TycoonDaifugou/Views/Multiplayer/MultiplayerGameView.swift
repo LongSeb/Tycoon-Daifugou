@@ -26,6 +26,7 @@ struct MultiplayerGameView: View {
     @State private var prevTrick: [[String]] = []
     @State private var prevCurrentPlayerUID = ""
     @State private var showEmotePicker = false
+    @State private var showLevelUpOverlay = false
 
     private let availableEmotes = ["🤣", "🥰", "😐", "🔥", "👍", "👎"]
 
@@ -407,8 +408,14 @@ struct MultiplayerGameView: View {
                             Text("\(top.count == 2 ? "Double Joker" : "Joker") · Unbeatable")
                         }
                     } else {
-                        let rank = top.first(where: { !$0.hasPrefix("JKR") }).map { rankDisplay($0) } ?? "?"
-                        Text("\(handTypeName(count: top.count)) · Beat with \(rank)+")
+                        let isRevolution = state.isRevolutionActive
+                        let suffix = isRevolution ? "-" : "+"
+                        if let topCard = top.first(where: { !$0.hasPrefix("JKR") }),
+                           let next = nextRankLabel(for: topCard, isRevolution: isRevolution) {
+                            Text("\(handTypeName(count: top.count)) · Beat with \(next)\(suffix)")
+                        } else {
+                            Text("\(handTypeName(count: top.count)) · Unbeatable")
+                        }
                     }
                 } else {
                     Text(state.currentPlayerUid == controller.myUID ? "Lead any hand" : "Waiting for \(state.players[state.currentPlayerUid]?.displayName ?? "opponent")…")
@@ -857,6 +864,7 @@ struct MultiplayerGameView: View {
                     Text(trickWinnerText)
                         .font(.custom("Fraunces-9ptBlackItalic", size: 38))
                         .foregroundStyle(Color.white)
+                        .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 34).padding(.vertical, 17)
                 .background(Color.tycoonSurface)
@@ -878,8 +886,7 @@ struct MultiplayerGameView: View {
     private var gameOverOverlay: some View {
         ZStack {
             Color.tycoonBlack.opacity(0.92).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 24) {
+            VStack(spacing: 24) {
                     Text("Game Over")
                         .font(.custom("Fraunces-9ptBlackItalic", size: 52))
                         .foregroundStyle(Color.textPrimary)
@@ -998,10 +1005,36 @@ struct MultiplayerGameView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 32)
+            }
+            .padding(.top, 8)
+
+            if showLevelUpOverlay, let stats = controller.gameEndStats {
+                let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
+                let level = LevelCalculator.level(forTotalXP: xpAfter)
+                let unlocks = UnlockRegistry.unlocks(forLevel: level)
+                if !unlocks.isEmpty {
+                    LevelUpOverlay(level: level, unlocks: unlocks, onDismiss: {
+                        withAnimation(.easeInOut(duration: 0.3)) { showLevelUpOverlay = false }
+                    })
+                    .transition(.opacity)
+                    .zIndex(50)
                 }
             }
         }
         .zIndex(30)
+        .onAppear {
+            if let stats = controller.gameEndStats {
+                let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
+                let level = LevelCalculator.level(forTotalXP: xpAfter)
+                let levelBefore = LevelCalculator.level(forTotalXP: controller.xpBeforeGame)
+                if level > levelBefore && !UnlockRegistry.unlocks(forLevel: level).isEmpty {
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        withAnimation(.easeIn(duration: 0.3)) { showLevelUpOverlay = true }
+                    }
+                }
+            }
+        }
     }
 
     private func xpResultCard(stats: MultiplayerEndStats) -> some View {
@@ -1239,7 +1272,15 @@ struct MultiplayerGameView: View {
 
     // MARK: - Display helpers
 
-    private func rankDisplay(_ cardStr: String) -> String { rankString(cardStr) }
+    private let rankList = ["3","4","5","6","7","8","9","10","J","Q","K","A","2"]
+
+    private func nextRankLabel(for cardStr: String, isRevolution: Bool) -> String? {
+        let r = rankString(cardStr)
+        guard let idx = rankOrder[r] else { return nil }
+        let nextIdx = isRevolution ? idx - 1 : idx + 1
+        guard nextIdx >= 0 && nextIdx < rankList.count else { return nil }
+        return rankList[nextIdx]
+    }
 
     private func handTypeName(count: Int) -> String {
         switch count {

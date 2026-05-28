@@ -22,7 +22,7 @@ final class LobbyViewModel {
 
     var phase: Phase = .idle
     var currentLobby: Lobby?
-    var playerCount: Int = 2
+    var playerCount: Int = 4
     var inviteCodeInput: String = ""
     var isReady: Bool = false
 

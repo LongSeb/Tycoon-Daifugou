@@ -467,6 +467,7 @@ struct GameView: View {
                     Text(trickWinnerText)
                         .font(.custom("Fraunces-9ptBlackItalic", size: 38))
                         .foregroundStyle(Color.white)
+                        .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 34)
                 .padding(.vertical, 17)
