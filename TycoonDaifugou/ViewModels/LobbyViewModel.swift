@@ -28,6 +28,7 @@ final class LobbyViewModel {
 
     private let service: MultiplayerService
     private var searchTask: Task<Void, Never>?
+    private var autoFillTask: Task<Void, Never>?
     let myUID: String?
     let playerDisplayName: String
     let playerEmoji: String
@@ -68,6 +69,7 @@ final class LobbyViewModel {
         } onSuccess: { id in
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
+            self.startAutoFillTimer(lobbyId: id)
         }
     }
 
@@ -80,6 +82,7 @@ final class LobbyViewModel {
                 guard !Task.isCancelled else { return }
                 phase = .inLobby(lobbyId: id, inviteCode: code)
                 service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
+                startAutoFillTimer(lobbyId: id)
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
@@ -96,6 +99,7 @@ final class LobbyViewModel {
         } onSuccess: { id in
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
+            self.startAutoFillTimer(lobbyId: id)
         }
     }
 
@@ -147,10 +151,24 @@ final class LobbyViewModel {
     func cleanupLocally() {
         searchTask?.cancel()
         searchTask = nil
+        autoFillTask?.cancel()
+        autoFillTask = nil
         service.stopListeningToLobby()
         currentLobby = nil
         isReady = false
         phase = .idle
+    }
+
+    // MARK: - Autofill timer
+
+    private func startAutoFillTimer(lobbyId: String) {
+        autoFillTask?.cancel()
+        let delay = Double.random(in: 110...150)
+        autoFillTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            try? await self.service.fillWithBots(lobbyId: lobbyId)
+        }
     }
 
     func clearError() {

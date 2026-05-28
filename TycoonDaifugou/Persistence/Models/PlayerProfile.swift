@@ -78,10 +78,20 @@ final class PlayerProfile {
     // This ensures prestige (which resets currentLevel to 1) never strips earned unlocks.
     private var unlockLevel: Int { max(currentLevel, highestLevelEver) }
 
+    static let betaTesterCutoff: Date = {
+        var comps = DateComponents()
+        comps.year = 2026; comps.month = 6; comps.day = 1
+        return Calendar.current.date(from: comps)!
+    }()
+
+    var isBetaTester: Bool { memberSince < Self.betaTesterCutoff }
+
     var unlockedTitles: [String] {
-        UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+        var titles = UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
             if case .title(let t) = $0.type { return t } else { return nil }
         }
+        if isBetaTester { titles.insert("Beta Tester", at: 0) }
+        return titles
     }
 
     var unlockedSkins: [CardSkin] {

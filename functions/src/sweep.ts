@@ -2,14 +2,21 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase, ServerValue } from "firebase-admin/database";
 
-const TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
+// Lobbies waiting/full for over 10 minutes are considered abandoned.
+// Must be well above the bot-autofill delay (1m50s–2m30s) so the sweep
+// never races the autofill timer or evicts a lobby where players are still
+// getting ready.
+const LOBBY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+
+// Games idle for over 2 minutes (no moves written) are abandoned.
+const GAME_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
 
 // ---------------------------------------------------------------------------
-// sweepStaleLobbies — cancel lobbies stuck in waiting/full for over 2 minutes
+// sweepStaleLobbies — cancel lobbies stuck in waiting/full for over 10 minutes
 // ---------------------------------------------------------------------------
 export const sweepStaleLobbies = onSchedule("every 1 minutes", async () => {
   const db = getFirestore();
-  const cutoff = Timestamp.fromMillis(Date.now() - TIMEOUT_MS);
+  const cutoff = Timestamp.fromMillis(Date.now() - LOBBY_TIMEOUT_MS);
 
   // Two separate queries to avoid needing an `in` + range composite index.
   const [waitingSnap, fullSnap] = await Promise.all([
@@ -31,7 +38,7 @@ export const sweepStaleLobbies = onSchedule("every 1 minutes", async () => {
 // sweepStaleGames — abandon in-progress games idle for over 2 minutes
 // ---------------------------------------------------------------------------
 export const sweepStaleGames = onSchedule("every 1 minutes", async () => {
-  const cutoff = Date.now() - TIMEOUT_MS;
+  const cutoff = Date.now() - GAME_TIMEOUT_MS;
   const rtdb = getDatabase();
 
   const snap = await rtdb

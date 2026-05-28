@@ -12,6 +12,7 @@ final class GameController {
     private let opponents: [PlayerID: any Opponent]
     let maxRounds: Int
     let difficulty: Difficulty
+    let isCustomGame: Bool
 
     /// Bumped each time a play causes a 3-Spade Reversal. Views observe this to
     /// trigger a brief on-screen highlight.
@@ -135,7 +136,8 @@ final class GameController {
         opponents: [PlayerID: any Opponent],
         playerEmojis: [PlayerID: String],
         maxRounds: Int = 3,
-        difficulty: Difficulty = AppSettings.defaultDifficulty
+        difficulty: Difficulty = AppSettings.defaultDifficulty,
+        isCustomGame: Bool = false
     ) {
         self.state = GameState.newGame(players: players, ruleSet: ruleSet, seed: seed)
         self.humanPlayerID = humanPlayerID
@@ -143,6 +145,7 @@ final class GameController {
         self.maxRounds = maxRounds
         self.playerEmojis = playerEmojis
         self.difficulty = difficulty
+        self.isCustomGame = isCustomGame
     }
 
     #if DEBUG
@@ -163,6 +166,7 @@ final class GameController {
         self.maxRounds = maxRounds
         self.playerEmojis = playerEmojis
         self.difficulty = difficulty
+        self.isCustomGame = false
     }
     #endif
 

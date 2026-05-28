@@ -74,22 +74,31 @@ struct TitlePickerSheet: View {
         .padding(.horizontal, 16)
     }
 
+    private static let betaGold = Color(red: 1.0, green: 0.82, blue: 0.27)
+
     private func titleRow(_ title: String) -> some View {
         let isSelected = title == currentTitle
+        let isBeta = title == "Beta Tester"
+        let accentColor: Color = isBeta ? Self.betaGold : .tycoonMint
         return Button {
             onSelect(title)
         } label: {
             HStack(spacing: 12) {
+                if isBeta {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Self.betaGold)
+                }
                 Text(title)
                     .font(.custom("InstrumentSans-Regular", size: 15).weight(.medium).italic())
-                    .foregroundStyle(isSelected ? Color.tycoonMint : Color.textPrimary)
+                    .foregroundStyle(isBeta ? Self.betaGold : (isSelected ? Color.tycoonMint : Color.textPrimary))
 
                 Spacer()
 
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.tycoonMint)
+                        .foregroundStyle(accentColor)
                 }
             }
             .padding(.horizontal, 16)
@@ -97,7 +106,7 @@ struct TitlePickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(isSelected ? Color.tycoonMint.opacity(0.06) : Color.clear)
+        .background(isSelected ? accentColor.opacity(0.06) : Color.clear)
     }
 
     private func lockedTitleRow() -> some View {
