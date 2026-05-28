@@ -5,7 +5,6 @@ import TycoonDaifugouKit
 struct RootView: View {
     @State private var coordinator = NavigationCoordinator()
     @State private var selectedTab: AppTab = .home
-    @State private var achievementManager = AchievementManager()
     @State private var showSignInRequiredAlert = false
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncManager.self) private var syncManager
@@ -38,7 +37,6 @@ struct RootView: View {
         } message: {
             Text("You need an account to play online. Sign in or create one in Settings.")
         }
-        .environment(achievementManager)
         .onAppear {
             if coordinator.store == nil {
                 let store = GameRecordStore(context: modelContext)
@@ -47,7 +45,6 @@ struct RootView: View {
                 manager.attach(store: store)
                 coordinator.store = store
                 coordinator.syncManager = manager
-                coordinator.achievementManager = achievementManager
                 if authService.isAuthenticated {
                     Task { await manager.syncOnSignIn() }
                 }
@@ -69,7 +66,7 @@ struct RootView: View {
                                 roundsPerGame: 3
                             )
                         },
-                        onCustomPlayTapped: { coordinator.startNewGame() },
+                        onCustomPlayTapped: { coordinator.startNewGame(isCustomGame: true) },
                         onSettingsTapped: { coordinator.showSettings() },
                         onPlayOnlineTapped: {
                             guard authService.isAuthenticated else {

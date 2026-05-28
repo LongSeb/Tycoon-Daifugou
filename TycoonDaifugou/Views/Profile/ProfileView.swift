@@ -8,12 +8,11 @@ struct ProfileView: View {
 
     @Environment(AuthService.self) private var authService
     @Environment(SyncManager.self) private var syncManager
-    @Environment(AchievementManager.self) private var achievementManager
     @AppStorage("auth.guestModeEnabled") private var guestModeEnabled: Bool = false
     @State private var showingEditor = false
     @State private var showingTitlePicker = false
     @State private var showingSkinPicker = false
-    @State private var showingAchievements = false
+    @State private var showingEmoteComingSoon = false
     @State private var showingGuestPrompt = false
     @State private var showingSignIn = false
     @State private var motion = MotionManager()
@@ -67,9 +66,6 @@ struct ProfileView: View {
                 )
             }
         }
-        .sheet(isPresented: $showingAchievements) {
-            AchievementsSheet()
-        }
         .sheet(isPresented: $showingTitlePicker) {
             TitlePickerSheet(
                 titles: profile.unlockedTitles,
@@ -85,6 +81,11 @@ struct ProfileView: View {
                 currentSkinID: profile.equippedSkinID,
                 onSelect: { store?.updateEquippedSkin($0.id) }
             )
+        }
+        .alert("Coming Soon!", isPresented: $showingEmoteComingSoon) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Emote customization is coming in a future update.")
         }
         .alert("Sign in to customize", isPresented: $showingGuestPrompt) {
             Button("Sign in") { showingSignIn = true }
@@ -152,16 +153,6 @@ struct ProfileView: View {
                 .tracking(-0.2)
 
             Spacer()
-
-            Button { showingAchievements = true } label: {
-                Image(systemName: "trophy")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.textTertiary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.tycoonCard)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                    .clipShape(Circle())
-            }
 
             Button(action: onSettingsTapped) {
                 Image(systemName: "gearshape")
@@ -246,6 +237,9 @@ struct ProfileView: View {
                 }
                 customizeButton(icon: "sparkles", label: "Title") {
                     if isGuest { showingGuestPrompt = true } else { showingTitlePicker = true }
+                }
+                customizeButton(icon: "face.smiling", label: "Emotes") {
+                    showingEmoteComingSoon = true
                 }
             }
             .padding(.bottom, 16)

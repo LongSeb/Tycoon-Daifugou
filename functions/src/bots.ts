@@ -145,7 +145,7 @@ export const handleBotTurn = onValueWritten(
     const botUID = state.currentPlayerUid;
     const botHand = state.players[botUID]?.hand ?? [];
 
-    const action = chooseBotAction(botHand, state);
+    const action = chooseBotAction(botHand, state, botUID);
 
     if (action.type === "pass") {
       await applyPass(gameRef, state);
@@ -156,98 +156,289 @@ export const handleBotTurn = onValueWritten(
 );
 
 // ---------------------------------------------------------------------------
-// Bot AI — greedy expert strategy
+// Bot AI — feature-weighted Hard/Expert strategy
+// (port of Swift PolicyOpponent + LookaheadOpponent for the RTDB environment)
 // ---------------------------------------------------------------------------
 
-function chooseBotAction(hand: CardString[], state: RTDBGameState): GameAction {
-  const currentTrick: CardString[][] = state.currentTrick ?? [];
-  const isRevolution = state.isRevolutionActive;
-  const settings = state.settings ?? {};
+// Normalized rank strengths: 3 = 0.0, 4 = 1/12, …, 2 = 1.0, JKR = 1.0
+const RANK_NAMES = ["3","4","5","6","7","8","9","10","J","Q","K","A","2"] as const;
+const RANK_IDX: Record<string, number> = Object.fromEntries(
+  RANK_NAMES.map((r, i) => [r, i])
+);
+const RANK_SPAN = 12.0;
 
-  if (currentTrick.length === 0) {
-    return leadSingle(hand, isRevolution);
-  }
-
-  const topPlay = currentTrick[currentTrick.length - 1];
-  const count = topPlay.length;
-  const topAllJokers = topPlay.every((c) => c.startsWith("JKR"));
-
-  // 3-Spade Reversal: solo 3♠ beats a solo joker
-  if (
-    settings.threeSpadeReversalEnabled !== false &&
-    topAllJokers && count === 1 &&
-    hand.includes("3S")
-  ) {
-    return { type: "play", cards: ["3S"] };
-  }
-
-  // Can't beat a pure-joker play with regular cards
-  if (topAllJokers) return { type: "pass" };
-
-  const topStrength = effectiveStrength(topPlay);
-  const play = findLowestValidPlay(hand, count, topStrength, isRevolution);
-  return play ?? { type: "pass" };
+interface BotWeights {
+  cardsCleared: number;
+  winLikelihood: number;
+  comboIntegrity: number;
+  cardValueSpent: number;
+  passBias: number;
+  effectiveRank: number;
+  eightStopValue: number;
+  jokerHoarding: number;
 }
 
-// Lead with the lowest single non-joker card; fall back to joker if hand is joker-only.
-function leadSingle(hand: CardString[], isRevolution: boolean): GameAction {
+// Four personality presets — same weight vectors as the Swift FeatureWeights presets.
+// Variety ensures bots in the same lobby feel distinct.
+const BOT_PERSONALITIES: BotWeights[] = [
+  // balanced: save trumps, intact combos, fight for lead selectively
+  { cardsCleared: 1.4, winLikelihood: 0.9, comboIntegrity: 0.7, cardValueSpent: -1.6, passBias: -0.3, effectiveRank: 0.6, eightStopValue: 0.4, jokerHoarding: -1.8 },
+  // counter: leans on effective-rank to confidently spend dominant cards
+  { cardsCleared: 1.2, winLikelihood: 1.0, comboIntegrity: 0.5, cardValueSpent: -0.7, passBias: -0.5, effectiveRank: 1.2, eightStopValue: 0.5, jokerHoarding: -1.2 },
+  // aggressive: dumps multi-card plays, fights for tempo, spends freely
+  { cardsCleared: 1.2, winLikelihood: 0.8, comboIntegrity: 0.2, cardValueSpent: -0.5, passBias: -0.3, effectiveRank: 0.0, eightStopValue: 0.0, jokerHoarding: 0.0 },
+  // endgameRusher: defensive base weights, ramps card-shedding late
+  { cardsCleared: 0.9, winLikelihood: 0.8, comboIntegrity: 0.6, cardValueSpent: -0.5, passBias: -0.2, effectiveRank: 0.4, eightStopValue: 0.3, jokerHoarding: -0.6 },
+];
+
+/** Pick a personality from the bot's UID so it's consistent across turns. */
+function botPersonality(botUID: string): BotWeights {
+  let h = 5381;
+  for (let i = 0; i < botUID.length; i++) h = ((h * 33) ^ botUID.charCodeAt(i)) >>> 0;
+  return BOT_PERSONALITIES[h % BOT_PERSONALITIES.length];
+}
+
+/** Card strength in [0, 1]: 3 = 0.0, 2 = 1.0, JKR = 1.0. Revolution-aware. */
+function normStr(card: CardString, isRevolution: boolean): number {
+  const rank = cardRankStr(card);
+  if (rank === "JKR") return 1.0;
+  const raw = (RANK_IDX[rank] ?? 0) / RANK_SPAN;
+  return isRevolution ? 1.0 - raw : raw;
+}
+
+// ----- Candidate generation -----
+
+/** All valid lead plays: every same-rank group of size 1–4, plus joker plays. */
+function leadCandidates(hand: CardString[]): CardString[][] {
   const nonJokers = hand.filter((c) => !c.startsWith("JKR"));
-
-  if (nonJokers.length === 0) {
-    return { type: "play", cards: [hand[0]] };
+  const jokers    = hand.filter((c) =>  c.startsWith("JKR"));
+  const groups = new Map<string, CardString[]>();
+  for (const card of nonJokers) {
+    const r = cardRankStr(card);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r)!.push(card);
   }
-
-  const sorted = [...nonJokers].sort((a, b) =>
-    isRevolution
-      ? cardStrength(b) - cardStrength(a)
-      : cardStrength(a) - cardStrength(b)
-  );
-
-  return { type: "play", cards: [sorted[0]] };
+  const out: CardString[][] = [];
+  for (const cards of groups.values()) {
+    for (let n = 1; n <= Math.min(cards.length, 4); n++) out.push(cards.slice(0, n));
+  }
+  for (let n = 1; n <= Math.min(jokers.length, 2); n++) out.push(jokers.slice(0, n));
+  return out;
 }
 
-// Find the weakest valid play of `count` cards that beats the top play.
-// Jokers are held back as a last resort.
-function findLowestValidPlay(
+/** All valid response plays that legally beat the top of the trick. */
+function responseCandidates(
   hand: CardString[],
   count: number,
   topStrength: number,
-  isRevolution: boolean
-): GameAction | null {
+  topAllJokers: boolean,
+  isRevolution: boolean,
+  settings: Record<string, unknown>
+): CardString[][] {
   const nonJokers = hand.filter((c) => !c.startsWith("JKR"));
-  const jokers = hand.filter((c) => c.startsWith("JKR"));
+  const jokers    = hand.filter((c) =>  c.startsWith("JKR"));
+  const out: CardString[][] = [];
 
-  // Group non-joker cards by rank
-  const groups = new Map<string, CardString[]>();
-  for (const card of nonJokers) {
-    const rank = cardRankStr(card);
-    if (!groups.has(rank)) groups.set(rank, []);
-    groups.get(rank)!.push(card);
+  // All-joker top play: only the 3-Spade reversal can beat it
+  if (topAllJokers) {
+    if (settings.threeSpadeReversalEnabled !== false && count === 1 && hand.includes("3S")) {
+      out.push(["3S"]);
+    }
+    return out;
   }
 
-  const candidates: CardString[][] = [];
-
-  for (const [, cards] of groups) {
+  const groups = new Map<string, CardString[]>();
+  for (const card of nonJokers) {
+    const r = cardRankStr(card);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r)!.push(card);
+  }
+  for (const cards of groups.values()) {
     if (cards.length >= count) {
-      const strength = cardStrength(cards[0]);
-      const beats = isRevolution ? strength < topStrength : strength > topStrength;
-      if (beats) candidates.push(cards.slice(0, count));
+      const str = cardStrength(cards[0]);
+      const beats = isRevolution ? str < topStrength : str > topStrength;
+      if (beats) out.push(cards.slice(0, count));
+    }
+  }
+  // Jokers always beat non-joker tricks — include as a candidate and let scoring decide
+  if (jokers.length >= count) out.push(jokers.slice(0, count));
+  return out;
+}
+
+// ----- Tactical forced-move rules -----
+
+/**
+ * Returns a forced play if any tactical rule fires, else null.
+ * Runs before scoring so obvious correct moves are never missed.
+ */
+function forcedPlay(
+  candidates: CardString[][],
+  hand: CardString[],
+  state: RTDBGameState,
+  settings: Record<string, unknown>
+): CardString[] | null {
+  // Rule A: going out beats any other consideration
+  for (const cards of candidates) {
+    if (cards.length === hand.length) return cards;
+  }
+
+  // Rule B: 3-Spade reversal onto a solo joker is a free trick win
+  const trick = state.currentTrick ?? [];
+  if (trick.length > 0) {
+    const top = trick[trick.length - 1];
+    if (
+      top.every((c) => c.startsWith("JKR")) && top.length === 1 &&
+      settings.threeSpadeReversalEnabled !== false &&
+      candidates.some((c) => c.length === 1 && c[0] === "3S")
+    ) {
+      return ["3S"];
     }
   }
 
-  // Pure joker play — only when no regular play exists
-  if (candidates.length === 0 && jokers.length >= count) {
-    candidates.push(jokers.slice(0, count));
+  return null;
+}
+
+// ----- Feature helpers -----
+
+function feat_winLikelihood(cards: CardString[], state: RTDBGameState, isRevolution: boolean): number {
+  if ((state.currentTrick ?? []).length === 0) return 0.0;
+  if (cards.length === 0) return 0.0;
+  if (cards.every((c) => c.startsWith("JKR"))) return 1.0;
+  const top = state.currentTrick![state.currentTrick!.length - 1];
+  if (top.every((c) => c.startsWith("JKR")) && top.length === 1 && cards.length === 1 && cards[0] === "3S") return 1.0;
+  const rank = cardRankStr(cards[0]);
+  if (rank === "JKR") return 1.0;
+  const raw = (RANK_IDX[rank] ?? 0) / RANK_SPAN;
+  return isRevolution ? 1.0 - raw : raw;
+}
+
+function feat_comboIntegrity(cards: CardString[], hand: CardString[]): number {
+  const nonJokerHand = hand.filter((c) => !c.startsWith("JKR"));
+  const groupSizes = new Map<string, number>();
+  for (const c of nonJokerHand) {
+    const r = cardRankStr(c);
+    groupSizes.set(r, (groupSizes.get(r) ?? 0) + 1);
+  }
+  const combos = new Map([...groupSizes].filter(([, v]) => v >= 2));
+  if (combos.size === 0) return 1.0;
+
+  const playedByRank = new Map<string, number>();
+  for (const c of cards.filter((c) => !c.startsWith("JKR"))) {
+    const r = cardRankStr(c);
+    playedByRank.set(r, (playedByRank.get(r) ?? 0) + 1);
+  }
+  let total = 0.0;
+  for (const [rank, groupSize] of combos) {
+    const played = playedByRank.get(rank) ?? 0;
+    total += (played === 0 || played === groupSize) ? 1.0 : (groupSize - played) / groupSize;
+  }
+  return total / combos.size;
+}
+
+function feat_cardValueSpent(cards: CardString[], isRevolution: boolean): number {
+  if (cards.length === 0) return 0.0;
+  return cards.reduce((acc, c) => acc + normStr(c, isRevolution), 0) / cards.length;
+}
+
+/**
+ * Effective rank: how dominant is this card among cards still held by opponents?
+ * On lead, returns 0 (no trick to win — spending strong cards is irrelevant).
+ * The Cloud Function has full RTDB visibility, so we compare directly against
+ * opponents' actual hands rather than estimating from the played pile.
+ */
+function feat_effectiveRank(
+  cards: CardString[],
+  hand: CardString[],
+  state: RTDBGameState,
+  botUID: string,
+  isRevolution: boolean
+): number {
+  if (cards.length === 0) return 0.0;
+  if ((state.currentTrick ?? []).length === 0) return 0.0;
+
+  const opponentCards: CardString[] = [];
+  for (const [uid, pd] of Object.entries(state.players)) {
+    if (uid !== botUID) opponentCards.push(...((pd as { hand?: CardString[] }).hand ?? []));
+  }
+  if (opponentCards.length === 0) return feat_cardValueSpent(cards, isRevolution);
+
+  let sum = 0.0;
+  for (const card of cards) {
+    if (card.startsWith("JKR")) { sum += 1.0; continue; }
+    const myStr = normStr(card, isRevolution);
+    sum += opponentCards.filter((c) => normStr(c, isRevolution) <= myStr).length / opponentCards.length;
+  }
+  return sum / cards.length;
+}
+
+function feat_eightStop(
+  cards: CardString[],
+  hand: CardString[],
+  state: RTDBGameState,
+  settings: Record<string, unknown>
+): number {
+  if (settings.eightStopEnabled === false) return 0.0;
+  if (!cards.some((c) => cardRankStr(c) === "8")) return 0.0;
+  const handFraction = Math.min(hand.length / 13.0, 1.0);
+  const trickPressure = (state.currentTrick ?? []).length === 0 ? 0.4 : 0.7;
+  return Math.min(1.0, handFraction * trickPressure + 0.3);
+}
+
+function feat_jokerHoarding(cards: CardString[]): number {
+  if (cards.length === 0) return 0.0;
+  return cards.filter((c) => c.startsWith("JKR")).length / cards.length;
+}
+
+/** Linear dot-product score for a candidate play against the weight vector. */
+function scoreCandidate(
+  cards: CardString[],
+  hand: CardString[],
+  state: RTDBGameState,
+  botUID: string,
+  w: BotWeights,
+  isRevolution: boolean,
+  settings: Record<string, unknown>
+): number {
+  return (
+    w.cardsCleared  * Math.min(cards.length / 4.0, 1.0) +
+    w.winLikelihood * feat_winLikelihood(cards, state, isRevolution) +
+    w.comboIntegrity * feat_comboIntegrity(cards, hand) +
+    w.cardValueSpent * feat_cardValueSpent(cards, isRevolution) +
+    w.effectiveRank  * feat_effectiveRank(cards, hand, state, botUID, isRevolution) +
+    w.eightStopValue * feat_eightStop(cards, hand, state, settings) +
+    w.jokerHoarding  * feat_jokerHoarding(cards)
+  );
+}
+
+function chooseBotAction(hand: CardString[], state: RTDBGameState, botUID: string): GameAction {
+  const trick      = state.currentTrick ?? [];
+  const isRevolution = state.isRevolutionActive ?? false;
+  const settings   = (state.settings ?? {}) as Record<string, unknown>;
+  const weights    = botPersonality(botUID);
+  const isLead     = trick.length === 0;
+
+  const candidates: CardString[][] = isLead
+    ? leadCandidates(hand)
+    : (() => {
+        const top = trick[trick.length - 1];
+        return responseCandidates(
+          hand, top.length, effectiveStrength(top),
+          top.every((c) => c.startsWith("JKR")), isRevolution, settings
+        );
+      })();
+
+  if (candidates.length === 0) return { type: "pass" };
+
+  const forced = forcedPlay(candidates, hand, state, settings);
+  if (forced) return { type: "play", cards: forced };
+
+  // Score each candidate; pass score = passBias (baseline)
+  let best: CardString[] | null = null;
+  let bestScore = weights.passBias;
+  for (const cards of candidates) {
+    const s = scoreCandidate(cards, hand, state, botUID, weights, isRevolution, settings);
+    if (s > bestScore) { bestScore = s; best = cards; }
   }
 
-  if (candidates.length === 0) return null;
-
-  // Pick the weakest winning play (most conservative)
-  candidates.sort((a, b) => {
-    const sa = effectiveStrength(a);
-    const sb = effectiveStrength(b);
-    return isRevolution ? sb - sa : sa - sb;
-  });
-
-  return { type: "play", cards: candidates[0] };
+  return best ? { type: "play", cards: best } : { type: "pass" };
 }

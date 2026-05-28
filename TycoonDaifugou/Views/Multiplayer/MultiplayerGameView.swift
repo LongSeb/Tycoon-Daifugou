@@ -271,6 +271,10 @@ struct MultiplayerGameView: View {
 
             // Avatar + card backs + name
             VStack(spacing: 3) {
+                if let titleStr = player?.title, !titleStr.isEmpty, !isBankrupt {
+                    titleBracketBadge(titleStr)
+                }
+
                 ZStack {
                     Circle()
                         .fill(Color.white.opacity(0.05))
@@ -1263,5 +1267,39 @@ struct MultiplayerGameView: View {
             if case .profileBorder(let b) = unlock.type, b.id == id { return b.color }
         }
         return nil
+    }
+
+    // Semicircle-bracket title badge: ⌒ TITLE ⌒
+    @ViewBuilder
+    private func titleBracketBadge(_ title: String) -> some View {
+        HStack(spacing: 3) {
+            BracketArc(isLeft: true)
+                .stroke(Color.cardBlush.opacity(0.7), lineWidth: 1.5)
+                .frame(width: 5, height: 13)
+            Text(title.uppercased())
+                .font(.custom("InstrumentSans-Regular", size: 7.5).weight(.semibold))
+                .foregroundStyle(Color.cardBlush.opacity(0.7))
+                .tracking(0.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            BracketArc(isLeft: false)
+                .stroke(Color.cardBlush.opacity(0.7), lineWidth: 1.5)
+                .frame(width: 5, height: 13)
+        }
+    }
+}
+
+// Quadratic-bezier arc used as the ( and ) bracket endcaps in the title badge.
+private struct BracketArc: Shape {
+    let isLeft: Bool
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            let anchor = CGPoint(x: isLeft ? rect.maxX : rect.minX, y: rect.midY)
+            let top    = CGPoint(x: anchor.x, y: rect.minY)
+            let bottom = CGPoint(x: anchor.x, y: rect.maxY)
+            let ctrl   = CGPoint(x: isLeft ? rect.minX : rect.maxX, y: rect.midY)
+            p.move(to: top)
+            p.addQuadCurve(to: bottom, control: ctrl)
+        }
     }
 }

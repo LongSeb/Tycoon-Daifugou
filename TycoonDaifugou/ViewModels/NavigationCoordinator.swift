@@ -19,7 +19,6 @@ final class NavigationCoordinator {
     private(set) var currentRuleSet: RuleSet = .baseOnly
     var store: GameRecordStore?
     var syncManager: SyncManager?
-    var achievementManager: AchievementManager?
 
     var showingQuitConfirm = false
 
@@ -84,7 +83,8 @@ final class NavigationCoordinator {
     func startNewGame(
         ruleSet: RuleSet? = nil,
         opponentCount: Int? = nil,
-        roundsPerGame: Int? = nil
+        roundsPerGame: Int? = nil,
+        isCustomGame: Bool = false
     ) {
         let resolvedRuleSet = ruleSet ?? AppSettings.loadRuleSet()
         let resolvedOpponentCount = max(
@@ -121,7 +121,8 @@ final class NavigationCoordinator {
             opponents: opponents,
             playerEmojis: emojiMap,
             maxRounds: resolvedRounds,
-            difficulty: resolvedDifficulty
+            difficulty: resolvedDifficulty,
+            isCustomGame: isCustomGame
         )
         lastResult = nil
         path = [.game]
@@ -138,35 +139,13 @@ final class NavigationCoordinator {
     }
 
     func showResults(for controller: GameController) {
-        let winsCountBefore = store?.profile.gamesWonCount ?? 0
-        var result = Self.buildResult(from: controller, profile: store?.profile)
+        var result = Self.buildResult(from: controller, profile: store?.profile, isCustomGame: controller.isCustomGame)
         if let saved = store?.save(controller: controller, result: result, ruleSet: currentRuleSet) {
             syncManager?.didSaveGameLocally(saved)
         }
         result.levelUpUnlocks = store?.pendingLevelUpUnlocks
-        checkEndGameAchievements(controller: controller, result: result, winsCountBefore: winsCountBefore)
         lastResult = result
         path.append(.results)
-    }
-
-    private func checkEndGameAchievements(
-        controller: GameController,
-        result: GameResultData,
-        winsCountBefore: Int
-    ) {
-        guard let am = achievementManager else { return }
-        let winsAfter = store?.profile.gamesWonCount ?? 0
-        let humanWon = winsAfter > winsCountBefore
-
-        if winsAfter == 1 { am.unlock(id: "first_win") }
-        if winsAfter >= 20 { am.unlock(id: "veteran") }
-
-        if humanWon {
-            let isSweep = controller.humanMillionaireRounds >= 3 && controller.maxRounds == 3
-            if isSweep { am.unlock(id: "tycoon_dynasty") }
-            if controller.humanEnteredRoundAsBeggar { am.unlock(id: "rags_to_riches") }
-            if controller.totalPassesCount == 0 { am.unlock(id: "no_hesitation") }
-        }
     }
 
     func returnToHome() {
@@ -177,7 +156,7 @@ final class NavigationCoordinator {
 
     // MARK: - Result mapping
 
-    private static func buildResult(from controller: GameController, profile: PlayerProfile?) -> GameResultData {
+    private static func buildResult(from controller: GameController, profile: PlayerProfile?, isCustomGame: Bool = false) -> GameResultData {
         let state = controller.state
         let humanID = controller.humanPlayerID
         let standings = controller.finalStandings
@@ -218,7 +197,7 @@ final class NavigationCoordinator {
             comebackRounds: controller.comebackRoundsCount,
             isFirstGameOfDay: isFirstGameOfDay
         )
-        let humanXP = xpResult.totalXP
+        let humanXP = isCustomGame ? 0 : xpResult.totalXP
 
         let xpBefore = profile?.totalXP ?? 0
         let xpAfter = xpBefore + humanXP
@@ -238,8 +217,10 @@ final class NavigationCoordinator {
         }
 
         let baseLabel = "\(controller.humanCumulativePoints) pts"
-        var breakdown: [XPBreakdownItem] = [XPBreakdownItem(label: baseLabel, amount: xpResult.baseXP)]
-        breakdown.append(contentsOf: xpResult.bonuses.map { XPBreakdownItem(label: $0.label, amount: $0.amount) })
+        var breakdown: [XPBreakdownItem] = isCustomGame ? [] : [XPBreakdownItem(label: baseLabel, amount: xpResult.baseXP)]
+        if !isCustomGame {
+            breakdown.append(contentsOf: xpResult.bonuses.map { XPBreakdownItem(label: $0.label, amount: $0.amount) })
+        }
 
         return GameResultData(
             roundsPlayed: state.round,
@@ -254,7 +235,7 @@ final class NavigationCoordinator {
             currentLevel: level,
             xpBreakdown: breakdown,
             roundPointsTotal: controller.humanRoundPointsTotal,
-            earnedDailyBonus: isFirstGameOfDay
+            earnedDailyBonus: isCustomGame ? false : isFirstGameOfDay
         )
     }
 }
