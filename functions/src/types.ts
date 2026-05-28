@@ -90,8 +90,10 @@ export interface RTDBGameState {
   /** Monotonically incrementing counters — clients watch these to trigger animations. */
   eightStopEventCount?: number;
   revolutionEventCount?: number;
+  counterRevolutionEventCount?: number;
   threeSpadeEventCount?: number;
   bankruptcyEventCount?: number;
+  jokerPlayedCount?: number;
   updatedAt: number;
 }
 

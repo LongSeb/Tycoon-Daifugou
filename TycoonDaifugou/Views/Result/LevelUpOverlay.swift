@@ -49,7 +49,7 @@ struct LevelUpOverlay: View {
                     .padding(.horizontal, 20)
 
                     Button(action: onDismiss) {
-                        Text("Awesome!")
+                        Text("Yay!")
                             .font(.custom("InstrumentSans-Regular", size: 15).weight(.semibold))
                             .foregroundStyle(Color.tycoonBlack)
                             .tracking(0.3)

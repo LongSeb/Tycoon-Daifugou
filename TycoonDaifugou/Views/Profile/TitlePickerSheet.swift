@@ -78,7 +78,7 @@ struct TitlePickerSheet: View {
 
     private func titleRow(_ title: String) -> some View {
         let isSelected = title == currentTitle
-        let isBeta = title == "Beta Tester"
+        let isBeta = title == "★ Beta Tester"
         let accentColor: Color = isBeta ? Self.betaGold : .tycoonMint
         return Button {
             onSelect(title)

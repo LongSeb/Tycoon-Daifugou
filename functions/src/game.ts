@@ -143,8 +143,10 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     bankruptedPlayerUid: null,
     eightStopEventCount: 0,
     revolutionEventCount: 0,
+    counterRevolutionEventCount: 0,
     threeSpadeEventCount: 0,
     bankruptcyEventCount: 0,
+    jokerPlayedCount: 0,
     ...(botUIDs.length > 0 && { botUIDs }),
     updatedAt: ServerValue.TIMESTAMP as number,
   };
@@ -355,6 +357,13 @@ export async function applyPlay(
   // Increment event counters so clients can trigger animations reliably
   if (isQuad && (settings.revolutionEnabled ?? true)) {
     update["revolutionEventCount"] = (state.revolutionEventCount ?? 0) + 1;
+    if (state.isRevolutionActive) {
+      update["counterRevolutionEventCount"] = (state.counterRevolutionEventCount ?? 0) + 1;
+    }
+  }
+  const jokerCount = cards.filter((c) => c.startsWith("JKR")).length;
+  if (jokerCount > 0) {
+    update["jokerPlayedCount"] = (state.jokerPlayedCount ?? 0) + jokerCount;
   }
   if (isThreeSpadeReversal) {
     update["threeSpadeEventCount"] = (state.threeSpadeEventCount ?? 0) + 1;
