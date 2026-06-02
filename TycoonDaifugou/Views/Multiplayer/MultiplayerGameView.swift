@@ -533,7 +533,7 @@ struct MultiplayerGameView: View {
                     .clipShape(Capsule())
                     .disabled(!isMyTurn || controller.isSubmitting)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: state.isRevolutionActive)
 
             // RIGHT: card count + emote picker + play button
