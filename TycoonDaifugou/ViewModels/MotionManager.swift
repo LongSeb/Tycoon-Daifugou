@@ -10,7 +10,7 @@ final class MotionManager {
 
     func start() {
         guard cm.isDeviceMotionAvailable else { return }
-        cm.deviceMotionUpdateInterval = 1.0 / 60.0
+        cm.deviceMotionUpdateInterval = 1.0 / 30.0
         cm.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let data else { return }
             // gravity.x/z are 0 when the phone is held upright in portrait,

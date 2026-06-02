@@ -886,7 +886,7 @@ struct GameView: View {
                     .clipShape(Capsule())
                     .disabled(!controller.canPass)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // RIGHT COLUMN: [?] help + cards label, PLAY button
             VStack(spacing: 8) {
