@@ -8,6 +8,7 @@ struct OnlineLobbyView: View {
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var showCodeEntry = false
     @State private var gameStarted = false
+    @State private var showManualCodeEntry = false
 
     var body: some View {
         @Bindable var vm = lobbyVM
@@ -27,6 +28,7 @@ struct OnlineLobbyView: View {
                     inviteCode: code,
                     onLeave: { vm.leave() }
                 )
+                .environment(friendsVM)
             case .error(let msg):
                 errorContent(message: msg, vm: vm)
             }
@@ -200,8 +202,8 @@ struct OnlineLobbyView: View {
             }
             .buttonStyle(.plain)
 
-            // Join with code
-            VStack(spacing: 10) {
+            // Manual code fallback
+            if showManualCodeEntry {
                 HStack(spacing: 10) {
                     TextField("Enter invite code", text: $vm.inviteCodeInput)
                         .font(.cardTitle)
@@ -227,6 +229,18 @@ struct OnlineLobbyView: View {
                     .buttonStyle(.plain)
                     .disabled(vm.inviteCodeInput.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showManualCodeEntry = true }
+                } label: {
+                    Text("Have a code?")
+                        .font(.tycoonCaption)
+                        .foregroundStyle(Color.textTertiary)
+                        .underline()
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .padding(.horizontal, 24)

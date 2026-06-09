@@ -22,9 +22,12 @@ final class FriendsViewModel {
         case idle, sending, sent, alreadyFriends, pendingExists, error(String)
     }
 
+    var pendingLobbyInvites: [LobbyInvite] = []
+
     private let service: FriendService
     private var friendsListener: ListenerRegistration?
     private var requestsListener: ListenerRegistration?
+    private var lobbyInviteListener: ListenerRegistration?
 
     private(set) var myUid: String?
     private(set) var myUsername: String = ""
@@ -52,6 +55,9 @@ final class FriendsViewModel {
         requestsListener = service.listenToIncomingRequests(uid: uid) { [weak self] requests in
             self?.incomingRequests = requests
         }
+        lobbyInviteListener = service.listenToLobbyInvites(uid: uid) { [weak self] invites in
+            self?.pendingLobbyInvites = invites
+        }
     }
 
     func stop() {
@@ -64,8 +70,10 @@ final class FriendsViewModel {
     private func stopListeners() {
         friendsListener?.remove()
         requestsListener?.remove()
+        lobbyInviteListener?.remove()
         friendsListener = nil
         requestsListener = nil
+        lobbyInviteListener = nil
     }
 
     // MARK: - Search
@@ -148,6 +156,28 @@ final class FriendsViewModel {
         guard let myUid else { return }
         Task {
             try? await service.removeFriend(myUid: myUid, friendUid: friend.id)
+        }
+    }
+
+    // MARK: - Lobby invites
+
+    func sendLobbyInvite(to friend: Friend, inviteCode: String) {
+        guard let myUid else { return }
+        Task {
+            try? await service.sendLobbyInvite(
+                toUid: friend.id,
+                fromUid: myUid,
+                fromUsername: myUsername,
+                fromEmoji: myEmoji,
+                inviteCode: inviteCode
+            )
+        }
+    }
+
+    func dismissLobbyInvite(_ invite: LobbyInvite) {
+        guard let myUid else { return }
+        Task {
+            await service.dismissLobbyInvite(uid: myUid, inviteId: invite.id)
         }
     }
 

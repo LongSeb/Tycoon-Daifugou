@@ -11,6 +11,15 @@ struct Friend: Identifiable, Codable, Sendable {
     var activeInviteCode: String?
 }
 
+struct LobbyInvite: Identifiable, Codable, Sendable {
+    var id: String  // Firestore document ID
+    var fromUid: String
+    var fromUsername: String
+    var fromEmoji: String
+    var inviteCode: String
+    var sentAt: Date
+}
+
 struct FriendRequest: Identifiable, Codable, Sendable {
     var id: String  // Firestore document ID
     var fromUid: String

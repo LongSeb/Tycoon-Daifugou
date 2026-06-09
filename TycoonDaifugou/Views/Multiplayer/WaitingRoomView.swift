@@ -7,7 +7,9 @@ struct WaitingRoomView: View {
     let inviteCode: String?
     let onLeave: () -> Void
 
+    @Environment(FriendsViewModel.self) private var friendsVM
     @State private var now: Date = Date()
+    @State private var showingInviteFriends = false
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var elapsedString: String {
@@ -27,6 +29,12 @@ struct WaitingRoomView: View {
         .padding(.bottom, 40)
         .preferredColorScheme(.dark)
         .onReceive(clock) { self.now = $0 }
+        .sheet(isPresented: $showingInviteFriends) {
+            if let code = inviteCode {
+                InviteFriendsSheet(inviteCode: code)
+                    .environment(friendsVM)
+            }
+        }
     }
 
     // MARK: - Top bar
@@ -48,18 +56,6 @@ struct WaitingRoomView: View {
                 .font(.brandTitle)
                 .foregroundStyle(Color.textPrimary)
                 .tracking(-0.4)
-
-            if let code = inviteCode {
-                HStack(spacing: 8) {
-                    Text("Code:")
-                        .font(.tycoonCaption)
-                        .foregroundStyle(Color.textTertiary)
-                    Text(code)
-                        .font(.cardTitle)
-                        .foregroundStyle(Color.cardBlush)
-                        .tracking(4)
-                }
-            }
 
             HStack(spacing: 6) {
                 Image(systemName: "clock")
@@ -195,6 +191,29 @@ struct WaitingRoomView: View {
 
     private var bottomActions: some View {
         VStack(spacing: 12) {
+            if inviteCode != nil {
+                Button {
+                    showingInviteFriends = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.badge.plus")
+                            .font(.system(size: 14, weight: .medium))
+                        Text("Invite Friends")
+                            .font(.cardTitle)
+                    }
+                    .foregroundStyle(Color.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Color.white.opacity(0.07))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+            }
+
             if !lobbyVM.isReady {
                 Button {
                     Task { await lobbyVM.setReady() }

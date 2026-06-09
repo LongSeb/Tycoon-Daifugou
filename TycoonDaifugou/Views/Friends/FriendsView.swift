@@ -20,22 +20,6 @@ struct FriendsView: View {
             }
             .navigationTitle("Friends")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        vm.clearSearch()
-                        showingAddFriend = true
-                    } label: {
-                        Image(systemName: "person.badge.plus")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color.cardBlush)
-                            .frame(width: 36, height: 36)
-                            .background(Color.tycoonCard)
-                            .overlay(Circle().strokeBorder(Color.tycoonBorder, lineWidth: 1))
-                            .clipShape(Circle())
-                    }
-                }
-            }
             .preferredColorScheme(.dark)
             .sheet(isPresented: $showingAddFriend) {
                 AddFriendView()

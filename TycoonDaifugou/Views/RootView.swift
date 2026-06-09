@@ -88,6 +88,29 @@ struct RootView: View {
 
     private var tabRoot: some View {
         ZStack(alignment: .bottom) {
+            // Lobby invite banner — shown at top when a friend sends an invite
+            if let invite = friendsVM.pendingLobbyInvites.first {
+                VStack {
+                    LobbyInviteBanner(
+                        invite: invite,
+                        onJoin: { inviteCode in
+                            friendsVM.dismissLobbyInvite(invite)
+                            guard authService.isAuthenticated else { return }
+                            coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
+                            coordinator.lobbyViewModel?.inviteCodeInput = inviteCode
+                            coordinator.lobbyViewModel?.joinWithCode()
+                        },
+                        onDismiss: { friendsVM.dismissLobbyInvite(invite) }
+                    )
+                    .zIndex(100)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .ignoresSafeArea(edges: .bottom)
+                .zIndex(100)
+                .animation(.spring(response: 0.4, dampingFraction: 0.8), value: friendsVM.pendingLobbyInvites.count)
+            }
+
             Group {
                 switch selectedTab {
                 case .home:

@@ -155,6 +155,21 @@ struct ProfileView: View {
 
             Spacer()
 
+            Button(action: onFriendsTapped) {
+                HStack(spacing: 5) {
+                    Image(systemName: "person.2")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Friends")
+                        .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
+                }
+                .foregroundStyle(Color.textTertiary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Color.tycoonCard)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .clipShape(Capsule())
+            }
+
             Button(action: onSettingsTapped) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13, weight: .medium))
@@ -250,31 +265,6 @@ struct ProfileView: View {
                 ProfileStatPill(value: "\(profile.gamesPlayed)", label: "Games")
                 ProfileStatPill(value: "\(profile.winRate)%", label: "Win rate", valueColor: .cardBlush)
             }
-            .padding(.bottom, 14)
-
-            Button(action: onFriendsTapped) {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("Friends")
-                        .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
-                        .tracking(0.2)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(Color.textSecondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color.tycoonCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 32)
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 22)

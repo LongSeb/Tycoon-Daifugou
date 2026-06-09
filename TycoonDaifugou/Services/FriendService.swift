@@ -197,6 +197,52 @@ final class FriendService {
         return result
     }
 
+    // MARK: - Lobby invites
+
+    private func lobbyInvitesCollection(_ uid: String) -> CollectionReference {
+        playerDoc(uid).collection("lobbyInvites")
+    }
+
+    func sendLobbyInvite(toUid: String, fromUid: String, fromUsername: String, fromEmoji: String, inviteCode: String) async throws {
+        let ref = lobbyInvitesCollection(toUid).document()
+        let data: [String: Any] = [
+            "fromUid": fromUid,
+            "fromUsername": fromUsername,
+            "fromEmoji": fromEmoji,
+            "inviteCode": inviteCode,
+            "sentAt": FieldValue.serverTimestamp()
+        ]
+        try await ref.setData(data)
+    }
+
+    func listenToLobbyInvites(uid: String, onChange: @escaping ([LobbyInvite]) -> Void) -> ListenerRegistration {
+        lobbyInvitesCollection(uid).addSnapshotListener { snapshot, _ in
+            guard let docs = snapshot?.documents else { return }
+            let invites: [LobbyInvite] = docs.compactMap { doc in
+                let d = doc.data()
+                guard let fromUid = d["fromUid"] as? String,
+                      let fromUsername = d["fromUsername"] as? String,
+                      let fromEmoji = d["fromEmoji"] as? String,
+                      let inviteCode = d["inviteCode"] as? String,
+                      let ts = d["sentAt"] as? Timestamp
+                else { return nil }
+                return LobbyInvite(
+                    id: doc.documentID,
+                    fromUid: fromUid,
+                    fromUsername: fromUsername,
+                    fromEmoji: fromEmoji,
+                    inviteCode: inviteCode,
+                    sentAt: ts.dateValue()
+                )
+            }
+            Task { @MainActor in onChange(invites) }
+        }
+    }
+
+    func dismissLobbyInvite(uid: String, inviteId: String) async {
+        try? await lobbyInvitesCollection(uid).document(inviteId).delete()
+    }
+
     // MARK: - Check if already friends
 
     func areFriends(myUid: String, otherUid: String) async throws -> Bool {
