@@ -5,6 +5,8 @@ struct ProfileView: View {
     var store: GameRecordStore?
     var onSettingsTapped: () -> Void = {}
     var onPrestigeActivate: () -> Void = {}
+    var onFriendsTapped: () -> Void = {}
+    var pendingRequestCount: Int = 0
 
     @Environment(AuthService.self) private var authService
     @Environment(SyncManager.self) private var syncManager
@@ -153,6 +155,35 @@ struct ProfileView: View {
                 .tracking(-0.2)
 
             Spacer()
+
+            Button(action: onFriendsTapped) {
+                ZStack(alignment: .topTrailing) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.2")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("Friends")
+                            .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
+                    }
+                    .foregroundStyle(Color.textTertiary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color.tycoonCard)
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .clipShape(Capsule())
+
+                    if pendingRequestCount > 0 {
+                        Text(pendingRequestCount < 10 ? "\(pendingRequestCount)" : "9+")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .padding(.horizontal, 3)
+                            .background(Color.cardRed)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().strokeBorder(Color.tycoonBlack, lineWidth: 1.5))
+                            .offset(x: 4, y: -4)
+                    }
+                }
+            }
 
             Button(action: onSettingsTapped) {
                 Image(systemName: "gearshape")

@@ -5,8 +5,10 @@ struct OnlineLobbyView: View {
     let onGameStarted: (String) -> Void
     let onDismiss: () -> Void
 
+    @Environment(FriendsViewModel.self) private var friendsVM
     @State private var showCodeEntry = false
     @State private var gameStarted = false
+    @State private var showManualCodeEntry = false
 
     var body: some View {
         @Bindable var vm = lobbyVM
@@ -26,6 +28,7 @@ struct OnlineLobbyView: View {
                     inviteCode: code,
                     onLeave: { vm.leave() }
                 )
+                .environment(friendsVM)
             case .error(let msg):
                 errorContent(message: msg, vm: vm)
             }
@@ -47,13 +50,19 @@ struct OnlineLobbyView: View {
 
     private func modeSelectionContent(vm: LobbyViewModel) -> some View {
         @Bindable var vm = vm
-        return VStack(alignment: .leading, spacing: 0) {
-            header
-            playerCountPicker(vm: vm)
-            actionButtons(vm: vm)
-                .padding(.top, 8)
-            Spacer()
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                playerCountPicker(vm: vm)
+                actionButtons(vm: vm)
+                    .padding(.top, 8)
+                if !friendsVM.friendsInLobby.isEmpty {
+                    friendsInLobbySection(vm: vm)
+                }
+            }
+            .padding(.bottom, 40)
         }
+        .onAppear { friendsVM.refreshActiveLobbyIds() }
     }
 
     private var header: some View {
@@ -193,8 +202,8 @@ struct OnlineLobbyView: View {
             }
             .buttonStyle(.plain)
 
-            // Join with code
-            VStack(spacing: 10) {
+            // Manual code fallback
+            if showManualCodeEntry {
                 HStack(spacing: 10) {
                     TextField("Enter invite code", text: $vm.inviteCodeInput)
                         .font(.cardTitle)
@@ -220,9 +229,92 @@ struct OnlineLobbyView: View {
                     .buttonStyle(.plain)
                     .disabled(vm.inviteCodeInput.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showManualCodeEntry = true }
+                } label: {
+                    Text("Have a code?")
+                        .font(.tycoonCaption)
+                        .foregroundStyle(Color.textTertiary)
+                        .underline()
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .padding(.horizontal, 24)
+    }
+
+    // MARK: - Friends in lobby
+
+    private func friendsInLobbySection(vm: LobbyViewModel) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("FRIENDS IN A LOBBY")
+                .font(.tycoonCaption)
+                .foregroundStyle(Color.textTertiary)
+                .tracking(2.4)
+                .padding(.horizontal, 24)
+                .padding(.top, 28)
+
+            VStack(spacing: 10) {
+                ForEach(friendsVM.friendsInLobby) { friend in
+                    friendLobbyRow(friend: friend, vm: vm)
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func friendLobbyRow(friend: Friend, vm: LobbyViewModel) -> some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(friend.emoji)
+                    .font(.system(size: 22))
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                Circle()
+                    .fill(Color.cardMint)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(Color.tycoonBlack, lineWidth: 1.5))
+                    .offset(x: 1, y: 1)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(friend.username)
+                    .font(.cardTitle)
+                    .foregroundStyle(Color.textPrimary)
+                Text("In a lobby")
+                    .font(.tycoonCaption)
+                    .foregroundStyle(Color.cardMint.opacity(0.8))
+            }
+
+            Spacer()
+
+            Button {
+                guard let code = friend.activeInviteCode else { return }
+                vm.inviteCodeInput = code
+                vm.joinWithCode()
+            } label: {
+                Text("Join")
+                    .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
+                    .foregroundStyle(Color.tycoonBlack)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(Color.cardMint)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.05))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.cardMint.opacity(0.2), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: - Loading

@@ -9,6 +9,28 @@ enum PlayingStyleArchetype: String {
     case wildcard  = "The Wildcard"
     case mogul     = "The Mogul"
     case hustler   = "The Hustler"
+
+    var emoji: String {
+        switch self {
+        case .tycoon:   return "👑"
+        case .gambler:  return "🎲"
+        case .hoarder:  return "🐌"
+        case .wildcard: return "🎰"
+        case .mogul:    return "👩🏼‍💼"
+        case .hustler:  return "🏃🏼‍♀️"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .tycoon:   return "Methodical and consistent. Plays efficiently, rips cards early, and doesn't take risks."
+        case .gambler:  return "High energy and unpredictable. Plays aggressively, loves a revolution and hopes it pays off."
+        case .hoarder:  return "Patient and calculated. Waits for the perfect moment to pounce and rarely shows their hand."
+        case .wildcard: return "Chaotic and hard to read. Holds back but strikes with risky plays that keep everyone guessing."
+        case .mogul:    return "Cold and methodical. Controls the table's tempo and forces players to their rhythm."
+        case .hustler:  return "Dominant on instinct. Forces the table, wins on pressure and reads."
+        }
+    }
 }
 
 @Model
@@ -247,31 +269,6 @@ final class PlayerProfile {
         }!.0
     }
 
-    var archetypeEmoji: String {
-        switch archetype {
-        case .tycoon:   return "👑"
-        case .gambler:  return "🎲"
-        case .hoarder:  return "🐌"
-        case .wildcard: return "🎰"
-        case .mogul:    return "👩🏼‍💼"
-        case .hustler:  return "🏃🏼‍♀️"
-        }
-    }
-
-    var archetypeDescription: String {
-        switch archetype {
-        case .tycoon:
-            return "Methodical and consistent. You play efficiently, rip cards early, and don't take risks."
-        case .gambler:
-            return "High energy and unpredictable. You play aggressively, love a revolution and hope it pays off."
-        case .hoarder:
-            return "Patient and calculated. You wait for the perfect moment to pounce and rarely show your hand."
-        case .wildcard:
-            return "Chaotic and hard to read. You hold back but strike with risky plays that keep everyone on their toes."
-        case .mogul:
-            return "Cold and methodical. You control the table's tempo, make intentional moves, and force players to your rhythm."
-        case .hustler:
-            return "Dominant on instinct. You force the table, win on pressure and reads, and thrive when others can't keep up."
-        }
-    }
+    var archetypeEmoji: String { archetype.emoji }
+    var archetypeDescription: String { archetype.description }
 }

@@ -29,6 +29,7 @@
 		F61F6CA12F95DD07008C0D7A /* InstrumentSans.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F61F6C9F2F95DD07008C0D7A /* InstrumentSans.ttf */; };
 		F61F6CA22F95DD07008C0D7A /* Fraunces-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F61F6C9E2F95DD07008C0D7A /* Fraunces-Italic.ttf */; };
 		F66358562FAFA78C00843DF6 /* KeinannPOP 2.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F66358552FAFA78C00843DF6 /* KeinannPOP 2.ttf */; };
+		F6CEF5E72FD8A61400C51C60 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = F6CEF5E62FD8A61400C51C60 /* FirebaseMessaging */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -105,6 +106,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F6CEF5E72FD8A61400C51C60 /* FirebaseMessaging in Frameworks */,
 				F60A79202FB65CE0006F0D33 /* FirebaseDatabase in Frameworks */,
 				F60A79222FB65CEC006F0D33 /* FirebaseFunctions in Frameworks */,
 				948E72812FA4645800E12237 /* GoogleSignInSwift in Frameworks */,
@@ -254,6 +256,7 @@
 				948E72802FA4645800E12237 /* GoogleSignInSwift */,
 				F60A791F2FB65CE0006F0D33 /* FirebaseDatabase */,
 				F60A79212FB65CEC006F0D33 /* FirebaseFunctions */,
+				F6CEF5E62FD8A61400C51C60 /* FirebaseMessaging */,
 			);
 			productName = TycoonDaifugou;
 			productReference = 9453544D2F941EFB007F8599 /* TycoonDaifugou.app */;
@@ -803,6 +806,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 948E72782FA463FB00E12237 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFunctions;
+		};
+		F6CEF5E62FD8A61400C51C60 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 948E72782FA463FB00E12237 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

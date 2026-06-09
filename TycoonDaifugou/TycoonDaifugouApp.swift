@@ -10,10 +10,12 @@ import TycoonDaifugouKit
 
 @main
 struct TycoonDaifugouApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var authService: AuthService
     @State private var syncManager: SyncManager
     @AppStorage("auth.guestModeEnabled") private var guestModeEnabled: Bool = false
     @AppStorage(TutorialState.storageKey) private var hasCompletedTutorial: Bool = false
+    @AppStorage("notifications.enabled") private var notificationsEnabled: Bool = false
 
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
@@ -61,7 +63,15 @@ struct TycoonDaifugouApp: App {
             .onChange(of: authService.isAuthenticated) { _, isAuthed in
                 if isAuthed {
                     Task { await syncManager.syncOnSignIn() }
+                    if notificationsEnabled, let uid = authService.currentUser?.uid {
+                        Task { await NotificationService.shared.uploadToken(uid: uid) }
+                    }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .fcmTokenRefreshed)) { note in
+                guard notificationsEnabled, let token = note.object as? String,
+                      let uid = authService.currentUser?.uid else { return }
+                Task { await NotificationService.shared.handleTokenRefresh(token: token, uid: uid, enabled: true) }
             }
         }
         .modelContainer(sharedModelContainer)
