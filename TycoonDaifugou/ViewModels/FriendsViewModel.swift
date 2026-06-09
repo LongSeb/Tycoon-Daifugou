@@ -24,7 +24,7 @@ final class FriendsViewModel {
 
     var pendingLobbyInvites: [LobbyInvite] = []
 
-    private let service: FriendService
+    let service: FriendService
     private var friendsListener: ListenerRegistration?
     private var requestsListener: ListenerRegistration?
     private var lobbyInviteListener: ListenerRegistration?
@@ -140,7 +140,7 @@ final class FriendsViewModel {
 
     func acceptRequest(_ request: FriendRequest) {
         Task {
-            try? await service.acceptRequest(request, myUsername: myUsername, myEmoji: myEmoji, myLevel: myLevel)
+            try? await service.acceptRequest(request)
         }
     }
 

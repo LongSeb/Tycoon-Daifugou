@@ -78,10 +78,17 @@ final class FriendService {
     }
 
     /// Accepts a pending request and writes both sides of the friendship atomically.
-    func acceptRequest(_ request: FriendRequest, myUsername: String, myEmoji: String, myLevel: Int) async throws {
+    /// Fetches the acceptor's profile from Firestore so we always use the current username.
+    func acceptRequest(_ request: FriendRequest) async throws {
+        let myDoc = try await playerDoc(request.toUid).getDocument()
+        guard let myData = myDoc.data(),
+              let myUsername = myData["username"] as? String,
+              let myEmoji = myData["emoji"] as? String,
+              let myLevel = myData["currentLevel"] as? Int
+        else { throw FriendServiceError.profileNotFound }
+
         let batch = db.batch()
 
-        // Write the friend entry on both sides
         let myFriendRef = friendsCollection(request.toUid).document(request.fromUid)
         let theirFriendRef = friendsCollection(request.fromUid).document(request.toUid)
 
@@ -99,7 +106,6 @@ final class FriendService {
             "addedAt": now
         ], forDocument: theirFriendRef)
 
-        // Mark the request as accepted
         let requestRef = requestsCollection().document(request.id)
         batch.updateData(["status": "accepted"], forDocument: requestRef)
 
@@ -243,6 +249,39 @@ final class FriendService {
         try? await lobbyInvitesCollection(uid).document(inviteId).delete()
     }
 
+    // MARK: - Friend stats
+
+    func fetchStats(uid: String) async throws -> FriendStats {
+        let doc = try await playerDoc(uid).getDocument()
+        let d = doc.data() ?? [:]
+        let rankCounts = d["rankCounts"] as? [String: Int] ?? [:]
+        let memberSince: String = {
+            if let ts = d["memberSince"] as? Timestamp {
+                let fmt = DateFormatter()
+                fmt.dateFormat = "MMMM d, yyyy"
+                return fmt.string(from: ts.dateValue())
+            }
+            return d["memberSince"] as? String ?? ""
+        }()
+        return FriendStats(
+            wins: d["gamesWonCount"] as? Int ?? 0,
+            gamesPlayed: d["gamesPlayedCount"] as? Int ?? 0,
+            equippedTitle: d["equippedTitleID"] as? String ?? "Commoner",
+            memberSince: memberSince,
+            prestigeLevel: d["prestigeLevel"] as? Int ?? 0,
+            rankCounts: rankCounts,
+            winStreak: d["winStreak"] as? Int ?? 0,
+            archetypeName: d["archetypeName"] as? String,
+            totalDuration: d["totalDuration"] as? Double ?? 0,
+            aggressionAxis: d["aggressionAxis"] as? Double,
+            earlyAxis: d["earlyAxis"] as? Double,
+            riskAxis: d["riskAxis"] as? Double,
+            consistencyAxis: d["consistencyAxis"] as? Double,
+            calculatedAxis: d["calculatedAxis"] as? Double,
+            dominantAxis: d["dominantAxis"] as? Double
+        )
+    }
+
     // MARK: - Check if already friends
 
     func areFriends(myUid: String, otherUid: String) async throws -> Bool {
@@ -259,6 +298,10 @@ final class FriendService {
             .getDocuments()
         return !snap.documents.isEmpty
     }
+}
+
+enum FriendServiceError: Error {
+    case profileNotFound
 }
 
 private extension Array {

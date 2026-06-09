@@ -188,7 +188,17 @@ final class SyncManager {
     // MARK: - Snapshot mapping
 
     private func makePlayerSnapshot(from p: PlayerProfile) -> CloudPlayerSnapshot {
-        CloudPlayerSnapshot(
+        let records = store?.records ?? []
+        let sortedRecords = records.sorted { $0.date > $1.date }
+        let rankNames = ["Tycoon", "Rich", "Poor", "Beggar"]
+        let rankCounts = Dictionary(uniqueKeysWithValues: rankNames.map { rank in
+            (rank, records.filter { $0.finishRank == rank }.count)
+        })
+        var winStreak = 0
+        for record in sortedRecords {
+            if record.finishRank == "Tycoon" { winStreak += 1 } else { break }
+        }
+        return CloudPlayerSnapshot(
             username: p.username,
             emoji: p.emoji,
             totalXP: p.totalXP,
@@ -220,6 +230,15 @@ final class SyncManager {
             totalDuration: p.totalDuration,
             totalRoundsPlayed: p.totalRoundsPlayed,
             highestLevelEver: p.highestLevelEver,
+            rankCounts: rankCounts,
+            winStreak: winStreak,
+            archetypeName: p.archetype.rawValue,
+            aggressionAxis: p.aggressionAxis,
+            earlyAxis: p.earlyAxis,
+            riskAxis: p.riskAxis,
+            consistencyAxis: p.consistencyAxis,
+            calculatedAxis: p.calculatedAxis,
+            dominantAxis: p.dominantAxis,
             settings: Self.currentSettingsSnapshot()
         )
     }

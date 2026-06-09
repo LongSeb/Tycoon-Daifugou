@@ -30,6 +30,7 @@ struct HomeView: View {
     var onSettingsTapped: () -> Void = {}
     var onPlayOnlineTapped: () -> Void = {}
     var onFriendsTapped: () -> Void = {}
+    var pendingRequestCount: Int = 0
 
     @State private var showCustomSettings = false
     @State private var showDifficultyPicker = false
@@ -68,13 +69,27 @@ struct HomeView: View {
             Spacer()
 
             Button(action: onFriendsTapped) {
-                Image(systemName: "person.2")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.textTertiary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.tycoonCard)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                    .clipShape(Circle())
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "person.2")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.textTertiary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.tycoonCard)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                        .clipShape(Circle())
+
+                    if pendingRequestCount > 0 {
+                        Text(pendingRequestCount < 10 ? "\(pendingRequestCount)" : "9+")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .padding(.horizontal, 3)
+                            .background(Color.cardRed)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().strokeBorder(Color.tycoonBlack, lineWidth: 1.5))
+                            .offset(x: 4, y: -4)
+                    }
+                }
             }
 
             Button(action: onSettingsTapped) {

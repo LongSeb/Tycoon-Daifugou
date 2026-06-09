@@ -45,6 +45,22 @@ struct CloudPlayerSnapshot: Codable, Sendable {
     // Optional for backward compatibility — older documents won't have this field.
     var highestLevelEver: Int?
 
+    // Rank breakdown counts keyed by rank name ("Tycoon", "Rich", "Poor", "Beggar").
+    // Optional so older documents without this field decode cleanly.
+    var rankCounts: [String: Int]?
+
+    // Social stats — optional for backward compatibility.
+    var winStreak: Int?
+    var archetypeName: String?
+
+    // Radar chart axes (0.0–1.0) — optional for backward compatibility.
+    var aggressionAxis: Double?
+    var earlyAxis: Double?
+    var riskAxis: Double?
+    var consistencyAxis: Double?
+    var calculatedAxis: Double?
+    var dominantAxis: Double?
+
     var settings: CloudSettings?
 }
 

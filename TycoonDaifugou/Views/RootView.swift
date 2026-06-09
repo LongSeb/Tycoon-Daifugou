@@ -22,6 +22,15 @@ struct RootView: View {
                 }
         }
         .preferredColorScheme(.dark)
+        .onReceive(NotificationCenter.default.publisher(for: .didTapFriendRequestNotification)) { _ in
+            showingFriends = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .didTapLobbyInviteNotification)) { note in
+            guard authService.isAuthenticated, let code = note.object as? String else { return }
+            coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
+            coordinator.lobbyViewModel?.inviteCodeInput = code
+            coordinator.lobbyViewModel?.joinWithCode()
+        }
         .alert(
             "Quit game?",
             isPresented: $coordinator.showingQuitConfirm
@@ -132,7 +141,8 @@ struct RootView: View {
                             }
                             coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
                         },
-                        onFriendsTapped: { showingFriends = true }
+                        onFriendsTapped: { showingFriends = true },
+                        pendingRequestCount: friendsVM.incomingRequests.count
                     )
                 case .profile:
                     if let store = coordinator.store {
@@ -141,13 +151,15 @@ struct RootView: View {
                             store: store,
                             onSettingsTapped: { coordinator.showSettings() },
                             onPrestigeActivate: { store.reactivatePrestigePrompt() },
-                            onFriendsTapped: { showingFriends = true }
+                            onFriendsTapped: { showingFriends = true },
+                            pendingRequestCount: friendsVM.incomingRequests.count
                         )
                     } else {
                         ProfileView(
                             profile: .preview,
                             onSettingsTapped: { coordinator.showSettings() },
-                            onFriendsTapped: { showingFriends = true }
+                            onFriendsTapped: { showingFriends = true },
+                            pendingRequestCount: friendsVM.incomingRequests.count
                         )
                     }
                 }
@@ -262,6 +274,7 @@ struct RootView: View {
                     controller: mpController,
                     onLeave: { coordinator.returnToOnlineMenu() }
                 )
+                .environment(friendsVM)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationBarBackButtonHidden(true)
             }

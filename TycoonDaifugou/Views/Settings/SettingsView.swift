@@ -1,4 +1,5 @@
 import AuthenticationServices
+import FirebaseAuth
 import SwiftUI
 import TycoonDaifugouKit
 
@@ -10,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.hapticsEnabled) private var hapticsEnabled: Bool = true
     @AppStorage(AppSettings.Key.foilEffectsEnabled) private var foilEffectsEnabled: Bool = true
     @AppStorage("auth.guestModeEnabled") private var guestModeEnabled: Bool = false
+    @AppStorage("notifications.enabled") private var notificationsEnabled: Bool = false
 
     @Environment(AuthService.self) private var authService
     @Environment(SyncManager.self) private var syncManager
@@ -18,6 +20,7 @@ struct SettingsView: View {
     @State private var showTutorial = false
     @State private var showSignOutConfirm = false
     @State private var showDeleteAccountConfirm = false
+    @State private var showNotificationsDeniedAlert = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -45,6 +48,16 @@ struct SettingsView: View {
             )) } }
         )) {
             appleReAuthSheet
+        }
+        .alert("Notifications Blocked", isPresented: $showNotificationsDeniedAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) { notificationsEnabled = false }
+        } message: {
+            Text("Notifications are blocked. Enable them in iOS Settings to receive friend requests and lobby invites.")
         }
         .alert("Sign out?", isPresented: $showSignOutConfirm) {
             Button("Sign out", role: .destructive) {
@@ -126,6 +139,8 @@ struct SettingsView: View {
                 subtitle: "Toggle the holographic effects for some cards.",
                 isOn: $foilEffectsEnabled
             )
+            divider
+            notificationsToggleRow
             divider
             Link(destination: URL(string: "mailto:tycoon@tothecosmos.com")!) {
                 HStack {
@@ -335,6 +350,52 @@ struct SettingsView: View {
     }
 
     // MARK: - Row components
+
+    private var notificationsToggleRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Notifications")
+                    .font(.settingsRowTitle)
+                    .foregroundStyle(Color.textPrimary)
+                Text("Friend requests and lobby invites.")
+                    .font(.settingsRowSubtitle)
+                    .foregroundStyle(Color.textTertiary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+
+            Toggle("", isOn: Binding(
+                get: { notificationsEnabled },
+                set: { newValue in
+                    if newValue {
+                        Task {
+                            let status = await NotificationService.shared.currentAuthorizationStatus()
+                            if status == .denied {
+                                showNotificationsDeniedAlert = true
+                                return
+                            }
+                            let granted = await NotificationService.shared.requestPermission()
+                            notificationsEnabled = granted
+                            if granted, let uid = authService.currentUser?.uid {
+                                await NotificationService.shared.uploadToken(uid: uid)
+                            }
+                        }
+                    } else {
+                        notificationsEnabled = false
+                        if let uid = authService.currentUser?.uid {
+                            Task { await NotificationService.shared.clearToken(uid: uid) }
+                        }
+                    }
+                }
+            ))
+            .labelsHidden()
+            .tint(Color.tycoonMint)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 16)
+    }
 
     private func toggleRow(
         title: String,

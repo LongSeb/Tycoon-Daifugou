@@ -10,6 +10,7 @@ struct WaitingRoomView: View {
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var now: Date = Date()
     @State private var showingInviteFriends = false
+    @State private var selectedPlayerPill: PlayerPillData? = nil
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var elapsedString: String {
@@ -33,6 +34,15 @@ struct WaitingRoomView: View {
             if let code = inviteCode {
                 InviteFriendsSheet(inviteCode: code)
                     .environment(friendsVM)
+            }
+        }
+        .overlay {
+            if let pill = selectedPlayerPill {
+                PlayerPillView(data: pill) {
+                    selectedPlayerPill = nil
+                }
+                .environment(friendsVM)
+                .zIndex(100)
             }
         }
     }
@@ -149,6 +159,18 @@ struct WaitingRoomView: View {
                 .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture {
+            guard !isMe else { return }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                selectedPlayerPill = PlayerPillData(
+                    uid: player.uid,
+                    displayName: player.displayName,
+                    emoji: player.emoji ?? "🎴",
+                    title: player.title
+                )
+            }
+        }
     }
 
     private var emptySlotRow: some View {

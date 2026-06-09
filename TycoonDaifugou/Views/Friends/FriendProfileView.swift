@@ -5,22 +5,36 @@ struct FriendProfileView: View {
     var onRemove: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(FriendsViewModel.self) private var friendsVM
+    @State private var stats: FriendStats?
     @State private var showingRemoveConfirm = false
 
     var body: some View {
         ZStack {
             Color.tycoonBlack.ignoresSafeArea()
+
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
                     topBar
                     heroSection
-                    statsSection
+                    statPillsRow
+                        .padding(.horizontal, 24)
+                        .padding(.top, 28)
+                        .padding(.bottom, 8)
+                    detailCard
+                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
                 }
-                .padding(.bottom, 40)
+                .padding(.bottom, 48)
             }
         }
         .preferredColorScheme(.dark)
-        .confirmationDialog("Remove \(friend.username)?", isPresented: $showingRemoveConfirm, titleVisibility: .visible) {
+        .task { await loadStats() }
+        .confirmationDialog(
+            "Remove \(friend.username)?",
+            isPresented: $showingRemoveConfirm,
+            titleVisibility: .visible
+        ) {
             Button("Remove Friend", role: .destructive) {
                 onRemove()
                 dismiss()
@@ -37,10 +51,11 @@ struct FriendProfileView: View {
         HStack {
             Button(action: { dismiss() }) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .background(Color.tycoonCard)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                     .clipShape(Circle())
             }
 
@@ -50,7 +65,7 @@ struct FriendProfileView: View {
                 Image(systemName: "person.badge.minus")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color.cardRed.opacity(0.7))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .background(Color.tycoonCard)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                     .clipShape(Circle())
@@ -66,42 +81,60 @@ struct FriendProfileView: View {
     private var heroSection: some View {
         VStack(spacing: 0) {
             Text(friend.emoji)
-                .font(.system(size: 56))
-                .frame(width: 88, height: 88)
+                .font(.system(size: 60))
+                .frame(width: 96, height: 96)
                 .background(Color.tycoonCard)
                 .clipShape(Circle())
                 .overlay(Circle().strokeBorder(Color.tycoonBorder, lineWidth: 1.5))
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
 
             Text(friend.username)
-                .font(.cardTitle)
+                .font(.brandTitle)
                 .foregroundStyle(Color.textPrimary)
-                .tracking(-0.5)
-                .padding(.bottom, 4)
-
-            Text("Level \(friend.level)")
-                .font(.tycoonCaption)
-                .foregroundStyle(Color.cardBlush.opacity(0.8))
+                .tracking(-0.3)
                 .padding(.bottom, 6)
 
-            Text("Friends since \(friend.addedAt.formatted(.dateTime.month().year()))")
-                .font(.ruleCaption)
-                .foregroundStyle(Color.white.opacity(0.28))
+            if let stats, stats.equippedTitle != "Commoner", !stats.equippedTitle.isEmpty {
+                Text(stats.equippedTitle)
+                    .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
+                    .foregroundStyle(Color.cardBlush.opacity(0.8))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.cardBlush.opacity(0.10))
+                    .overlay(Capsule().strokeBorder(Color.cardBlush.opacity(0.25), lineWidth: 1))
+                    .clipShape(Capsule())
+                    .padding(.bottom, 6)
+            }
 
-            if let lobbyId = friend.activeInviteCode {
-                onlinePill(lobbyId: lobbyId)
-                    .padding(.top, 14)
+            levelBadge
+
+            if let code = friend.activeInviteCode {
+                onlinePill(code: code)
+                    .padding(.top, 12)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 28)
+        .padding(.bottom, 4)
     }
 
-    private func onlinePill(lobbyId: String) -> some View {
+    private var levelBadge: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(Color.cardMint)
-                .frame(width: 7, height: 7)
+            if let stats, stats.prestigeLevel > 0 {
+                Text("Prestige \(stats.prestigeLevel)")
+                    .font(.ruleCaption)
+                    .foregroundStyle(Color.cardLavender.opacity(0.7))
+                Text("·")
+                    .foregroundStyle(Color.white.opacity(0.2))
+            }
+            Text("Level \(friend.level)")
+                .font(.ruleCaption)
+                .foregroundStyle(Color.textTertiary)
+        }
+    }
+
+    private func onlinePill(code: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Color.cardMint).frame(width: 7, height: 7)
             Text("In a lobby")
                 .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
                 .foregroundStyle(Color.cardMint)
@@ -109,25 +142,141 @@ struct FriendProfileView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Color.cardMint.opacity(0.10))
-        .overlay(
-            Capsule().strokeBorder(Color.cardMint.opacity(0.3), lineWidth: 1)
-        )
+        .overlay(Capsule().strokeBorder(Color.cardMint.opacity(0.3), lineWidth: 1))
         .clipShape(Capsule())
     }
 
-    // MARK: - Stats
+    // MARK: - Stat pills
 
-    private var statsSection: some View {
-        VStack(spacing: 0) {
-            sectionHeader("PROFILE")
-
-            HStack(spacing: 1) {
-                statCell(value: "\(friend.level)", label: "Level", sub: "Current")
-                statCell(value: friend.emoji, label: "Avatar", sub: "Equipped")
+    @ViewBuilder
+    private var statPillsRow: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                ProfileStatPill(
+                    value: "\(stats?.wins ?? 0)",
+                    label: "Wins"
+                )
+                ProfileStatPill(
+                    value: "\(stats?.gamesPlayed ?? 0)",
+                    label: "Games"
+                )
+                ProfileStatPill(
+                    value: "\(stats?.winRate ?? 0)%",
+                    label: "Win rate",
+                    valueColor: .cardBlush
+                )
             }
-            .background(Color.white.opacity(0.06))
+            HStack(spacing: 10) {
+                ProfileStatPill(
+                    value: "\(stats?.winStreak ?? 0)",
+                    label: "Win streak"
+                )
+                ProfileStatPill(
+                    value: stats?.totalTimePlayedString ?? "—",
+                    label: "Time played"
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .redacted(reason: stats == nil ? .placeholder : [])
+    }
 
-            addedDateRow
+    // MARK: - Unified detail card
+
+    @ViewBuilder
+    private var detailCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Finish ranks
+            let ranks: [(name: String, color: Color)] = [
+                ("Tycoon", .cardBlush),
+                ("Rich",   .cardLavender),
+                ("Poor",   Color.white.opacity(0.3)),
+                ("Beggar", Color.white.opacity(0.18)),
+            ]
+            let total = ranks.reduce(0) { $0 + (stats?.count(for: $1.name) ?? 0) }
+
+            if total > 0, let stats {
+                let maxCount = ranks.map { stats.count(for: $0.name) }.max() ?? 1
+
+                sectionHeader("FINISH RANKS")
+
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(ranks, id: \.name) { entry in
+                        let count = stats.count(for: entry.name)
+                        HStack(spacing: 10) {
+                            Text(entry.name)
+                                .font(.ruleCaption)
+                                .foregroundStyle(entry.color)
+                                .frame(width: 68, alignment: .leading)
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.07))
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(entry.color)
+                                        .frame(width: maxCount > 0
+                                            ? geo.size.width * CGFloat(count) / CGFloat(maxCount)
+                                            : 0)
+                                }
+                            }
+                            .frame(height: 3)
+                            Text("\(count)")
+                                .font(.ruleCaption)
+                                .foregroundStyle(Color.textTertiary)
+                                .frame(width: 24, alignment: .trailing)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 14)
+
+                cardDivider
+            }
+
+            // Radar chart + archetype label below
+            if let chartData = stats?.radarChartData {
+                sectionHeader("PLAYING STYLE")
+
+                PlayStyleRadarChart(stats: chartData)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
+
+                // Archetype title + description below graph
+                if let style = stats?.archetypeStyle {
+                    HStack(spacing: 12) {
+                        Text(style.emoji)
+                            .font(.system(size: 22))
+                            .frame(width: 40, height: 40)
+                            .background(Color.white.opacity(0.06))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(style.rawValue)
+                                .font(.cardTitle)
+                                .foregroundStyle(Color.textPrimary)
+                            Text(style.description)
+                                .font(.ruleCaption)
+                                .foregroundStyle(Color.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                }
+
+                cardDivider
+            }
+
+            // Info rows
+            infoSmallRow(
+                label: "Friends since",
+                value: friend.addedAt.formatted(.dateTime.day().month(.wide).year())
+            )
+
+            if let stats, stats.prestigeLevel > 0 {
+                cardDivider
+                infoRow(label: "Prestige level", value: "★ \(stats.prestigeLevel)")
+            }
         }
         .background(Color.tycoonSurface)
         .overlay(
@@ -135,7 +284,38 @@ struct FriendProfileView: View {
                 .strokeBorder(Color.tycoonBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.horizontal, 16)
+    }
+
+    private var cardDivider: some View {
+        Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1)
+    }
+
+    private func infoRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.settingsRowTitle)
+                .foregroundStyle(Color.textTertiary)
+            Spacer()
+            Text(value)
+                .font(.tycoonCaption)
+                .foregroundStyle(Color.textSecondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+    }
+
+    private func infoSmallRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.textTertiary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.textTertiary.opacity(0.7))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -148,45 +328,12 @@ struct FriendProfileView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .overlay(
-            Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1),
-            alignment: .bottom
-        )
+        .overlay(Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1), alignment: .bottom)
     }
 
-    private func statCell(value: String, label: String, sub: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.statFigure)
-                .foregroundStyle(Color.textPrimary)
-            Text(label)
-                .font(.sectionLabel)
-                .foregroundStyle(Color.textTertiary)
-                .tracking(1)
-            Text(sub)
-                .font(.ruleCaption)
-                .foregroundStyle(Color.white.opacity(0.22))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Color.white.opacity(0.04))
-    }
+    // MARK: - Data
 
-    private var addedDateRow: some View {
-        HStack {
-            Text("Friends since")
-                .font(.tycoonCaption)
-                .foregroundStyle(Color.textTertiary)
-            Spacer()
-            Text(friend.addedAt.formatted(.dateTime.day().month(.wide).year()))
-                .font(.tycoonCaption)
-                .foregroundStyle(Color.textSecondary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .overlay(
-            Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1),
-            alignment: .top
-        )
+    private func loadStats() async {
+        stats = try? await friendsVM.service.fetchStats(uid: friend.id)
     }
 }

@@ -5,6 +5,8 @@ struct MultiplayerGameView: View {
     @Bindable var controller: MultiplayerGameController
     let onLeave: () -> Void
 
+    @Environment(FriendsViewModel.self) private var friendsVM
+    @State private var selectedPlayerPill: PlayerPillData? = nil
     @State private var motionManager = MotionManager()
     @State private var showLeaveConfirmation = false
     @State private var showAbandonedOverlay = false
@@ -71,6 +73,14 @@ struct MultiplayerGameView: View {
 
             if showAbandonedOverlay {
                 abandonedOverlay
+            }
+
+            if let pill = selectedPlayerPill {
+                PlayerPillView(data: pill) {
+                    selectedPlayerPill = nil
+                }
+                .environment(friendsVM)
+                .zIndex(200)
             }
         }
         .environment(\.motionManager, motionManager)
@@ -334,6 +344,17 @@ struct MultiplayerGameView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.65), value: controller.activeEmotes[uid])
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                selectedPlayerPill = PlayerPillData(
+                    uid: uid,
+                    displayName: player?.displayName ?? uid,
+                    emoji: player?.emoji ?? "🎴",
+                    title: player?.title
+                )
+            }
+        }
     }
 
     // MARK: - Play pile
