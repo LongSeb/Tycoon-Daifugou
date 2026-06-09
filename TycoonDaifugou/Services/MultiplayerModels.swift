@@ -25,9 +25,9 @@ struct LobbyPlayer: Codable {
 
 struct Lobby: Codable {
     var status: String
-    var matchType: String
+    var matchType: String?
     var inviteCode: String?
-    var hostUid: String
+    var hostUid: String?
     var players: [LobbyPlayer]
     var maxPlayers: Int
     var settings: LobbySettings?
@@ -63,7 +63,7 @@ struct RTDBGameState: Codable {
     var passCountSinceLastPlay: Int
     var isRevolutionActive: Bool
     var lastPlayedByIndex: Int?
-    var matchType: String
+    var matchType: String?
     var settings: LobbySettings?
     var status: String
     var updatedAt: Double

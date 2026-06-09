@@ -66,7 +66,7 @@ struct EmojiTextField: UIViewRepresentable {
 private enum UsernameCheckStatus { case idle, checking, available, taken, inappropriate }
 
 struct ProfileEditorView: View {
-    let onSave: (String, String) async -> Bool
+    let onSave: (String, String) async throws -> Bool
     let currentLevel: Int
     let unlockedBorders: [ProfileBorder]
     let currentBorderID: String?
@@ -83,6 +83,7 @@ struct ProfileEditorView: View {
     @State private var showBorderLockedAlert = false
     @State private var usernameStatus: UsernameCheckStatus = .idle
     @State private var isSaving = false
+    @State private var saveError: String? = nil
     @State private var checkTask: Task<Void, Never>? = nil
 
     private let initialUsername: String
@@ -98,7 +99,7 @@ struct ProfileEditorView: View {
         onBorderSelect: @escaping (String?) -> Void = { _ in },
         isUsernameEditable: Bool = true,
         checkAvailability: ((String) async -> Bool)? = nil,
-        onSave: @escaping (String, String) async -> Bool
+        onSave: @escaping (String, String) async throws -> Bool
     ) {
         self.onSave = onSave
         self.currentLevel = currentLevel
@@ -148,8 +149,13 @@ struct ProfileEditorView: View {
                         isSaving = true
                         let e = emoji; let u = trimmedUsername
                         Task {
-                            let success = await onSave(e, u)
-                            if success { dismiss() } else { usernameStatus = .taken; isSaving = false }
+                            do {
+                                let success = try await onSave(e, u)
+                                if success { dismiss() } else { usernameStatus = .taken; isSaving = false }
+                            } catch {
+                                saveError = "Couldn't save your username. Please check your connection and try again."
+                                isSaving = false
+                            }
                         }
                     }
                     .font(.tycoonBody.weight(.semibold))
@@ -160,6 +166,11 @@ struct ProfileEditorView: View {
         }
         .toolbarBackground(Color.tycoonBlack, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .alert("Save Failed", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
     // MARK: - Avatar Section

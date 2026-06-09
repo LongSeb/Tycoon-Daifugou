@@ -61,7 +61,7 @@ struct ProfileView: View {
                             store.updateProfile(emoji: emoji, username: username)
                             return true
                         }
-                        return await syncManager.claimAndUpdateProfile(emoji: emoji, newUsername: username, store: store)
+                        return try await syncManager.claimAndUpdateProfile(emoji: emoji, newUsername: username, store: store)
                     }
                 )
             }

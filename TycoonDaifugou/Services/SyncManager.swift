@@ -154,8 +154,8 @@ final class SyncManager {
     }
 
     /// Claims `newUsername` in Firestore, releases the old one, and persists the profile.
-    /// Returns false if the username is already taken — caller should show an error.
-    func claimAndUpdateProfile(emoji: String, newUsername: String, store: GameRecordStore) async -> Bool {
+    /// Returns false if the username is already taken. Throws on Firestore/network errors.
+    func claimAndUpdateProfile(emoji: String, newUsername: String, store: GameRecordStore) async throws -> Bool {
         let trimmed = newUsername.trimmingCharacters(in: .whitespaces)
         let old = store.profile.username
         let isDefault = trimmed.lowercased() == "tycoonplayer"
@@ -173,9 +173,8 @@ final class SyncManager {
             return true
         }
 
-        guard let claimed = try? await firestore.claimUsername(trimmed, uid: uid), claimed else {
-            return false
-        }
+        let claimed = try await firestore.claimUsername(trimmed, uid: uid)
+        guard claimed else { return false }
 
         if !old.isEmpty && old.lowercased() != "tycoonplayer" {
             try? await firestore.releaseUsername(old)

@@ -118,7 +118,7 @@ struct RootView: View {
                     },
                     onSave: { emoji, username in
                         guard let store = coordinator.store else { return true }
-                        return await syncManager.claimAndUpdateProfile(emoji: emoji, newUsername: username, store: store)
+                        return try await syncManager.claimAndUpdateProfile(emoji: emoji, newUsername: username, store: store)
                     }
                 )
                 .navigationTitle("Set Your Username")
