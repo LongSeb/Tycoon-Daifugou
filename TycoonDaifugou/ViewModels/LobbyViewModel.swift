@@ -70,6 +70,7 @@ final class LobbyViewModel {
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
             self.startAutoFillTimer(lobbyId: id)
+            // Quick play has no shareable invite code — don't advertise presence
         }
     }
 
@@ -83,6 +84,7 @@ final class LobbyViewModel {
                 phase = .inLobby(lobbyId: id, inviteCode: code)
                 service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
                 startAutoFillTimer(lobbyId: id)
+                if let uid = myUID { service.setActiveLobby(uid: uid, inviteCode: code) }
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
@@ -100,6 +102,8 @@ final class LobbyViewModel {
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
             self.startAutoFillTimer(lobbyId: id)
+            // Share the invite code so friends can also join
+            if let uid = self.myUID { self.service.setActiveLobby(uid: uid, inviteCode: code) }
         }
     }
 
@@ -139,11 +143,17 @@ final class LobbyViewModel {
         }
     }
 
+    // Called when the game transitions to in_progress — lobby is no longer joinable.
+    func clearLobbyPresence() {
+        if let uid = myUID { service.setActiveLobby(uid: uid, inviteCode: nil) }
+    }
+
     // Called when the local user taps Leave — cancels the lobby server-side for everyone.
     func leave() {
         if let id = lobbyId {
             Task { try? await service.leaveLobby(lobbyId: id) }
         }
+        if let uid = myUID { service.setActiveLobby(uid: uid, inviteCode: nil) }
         cleanupLocally()
     }
 

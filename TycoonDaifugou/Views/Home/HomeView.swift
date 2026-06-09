@@ -29,6 +29,7 @@ struct HomeView: View {
     var onCustomPlayTapped: () -> Void = {}
     var onSettingsTapped: () -> Void = {}
     var onPlayOnlineTapped: () -> Void = {}
+    var onFriendsTapped: () -> Void = {}
 
     @State private var showCustomSettings = false
     @State private var showDifficultyPicker = false
@@ -65,6 +66,26 @@ struct HomeView: View {
                 .tracking(-0.4)
 
             Spacer()
+
+            Button(action: onFriendsTapped) {
+                Image(systemName: "person.2")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.textTertiary)
+                    .frame(width: 32, height: 32)
+                    .background(Color.tycoonCard)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .clipShape(Circle())
+            }
+
+            Button(action: onSettingsTapped) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.textTertiary)
+                    .frame(width: 32, height: 32)
+                    .background(Color.tycoonCard)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .clipShape(Circle())
+            }
         }
         .padding(.horizontal, 24)
         .padding(.top, 16)

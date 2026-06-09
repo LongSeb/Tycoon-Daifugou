@@ -6,6 +6,8 @@ struct RootView: View {
     @State private var coordinator = NavigationCoordinator()
     @State private var selectedTab: AppTab = .home
     @State private var showSignInRequiredAlert = false
+    @State private var friendsVM = FriendsViewModel()
+    @State private var showingFriends = false
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncManager.self) private var syncManager
     @Environment(AuthService.self) private var authService
@@ -50,6 +52,38 @@ struct RootView: View {
                 }
             }
         }
+        .onChange(of: authService.currentUser?.uid) { _, uid in
+            if let uid, let store = coordinator.store {
+                let profile = store.profile
+                friendsVM.start(
+                    uid: uid,
+                    username: profile.username,
+                    emoji: profile.emoji,
+                    level: profile.currentLevel
+                )
+            } else {
+                friendsVM.stop()
+            }
+        }
+        .onAppear {
+            if let uid = authService.currentUser?.uid, let store = coordinator.store {
+                let profile = store.profile
+                friendsVM.start(uid: uid, username: profile.username, emoji: profile.emoji, level: profile.currentLevel)
+            }
+        }
+        .sheet(isPresented: $showingFriends) {
+            FriendsView(onJoinLobby: { inviteCode in
+                showingFriends = false
+                guard authService.isAuthenticated else {
+                    showSignInRequiredAlert = true
+                    return
+                }
+                coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
+                coordinator.lobbyViewModel?.inviteCodeInput = inviteCode
+                coordinator.lobbyViewModel?.joinWithCode()
+            })
+            .environment(friendsVM)
+        }
     }
 
     private var tabRoot: some View {
@@ -74,7 +108,8 @@ struct RootView: View {
                                 return
                             }
                             coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
-                        }
+                        },
+                        onFriendsTapped: { showingFriends = true }
                     )
                 case .profile:
                     if let store = coordinator.store {
@@ -82,12 +117,14 @@ struct RootView: View {
                             profile: store.profileData,
                             store: store,
                             onSettingsTapped: { coordinator.showSettings() },
-                            onPrestigeActivate: { store.reactivatePrestigePrompt() }
+                            onPrestigeActivate: { store.reactivatePrestigePrompt() },
+                            onFriendsTapped: { showingFriends = true }
                         )
                     } else {
                         ProfileView(
                             profile: .preview,
-                            onSettingsTapped: { coordinator.showSettings() }
+                            onSettingsTapped: { coordinator.showSettings() },
+                            onFriendsTapped: { showingFriends = true }
                         )
                     }
                 }
@@ -191,6 +228,7 @@ struct RootView: View {
                     },
                     onDismiss: { coordinator.leaveMultiplayer() }
                 )
+                .environment(friendsVM)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationBarBackButtonHidden(true)
             }

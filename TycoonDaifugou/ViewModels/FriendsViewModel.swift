@@ -1,0 +1,171 @@
+import FirebaseFirestore
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class FriendsViewModel {
+    var friends: [Friend] = []
+    var incomingRequests: [FriendRequest] = []
+
+    // Search state
+    var searchQuery: String = ""
+    var searchResult: Friend? = nil
+    var searchState: SearchState = .idle
+    var sendRequestState: SendState = .idle
+
+    enum SearchState: Equatable {
+        case idle, searching, found, notFound, error(String)
+    }
+
+    enum SendState: Equatable {
+        case idle, sending, sent, alreadyFriends, pendingExists, error(String)
+    }
+
+    private let service: FriendService
+    private var friendsListener: ListenerRegistration?
+    private var requestsListener: ListenerRegistration?
+
+    private(set) var myUid: String?
+    private(set) var myUsername: String = ""
+    private(set) var myEmoji: String = ""
+    private(set) var myLevel: Int = 1
+
+    init(service: FriendService? = nil) {
+        self.service = service ?? FriendService()
+    }
+
+    // MARK: - Session lifecycle
+
+    func start(uid: String, username: String, emoji: String, level: Int) {
+        guard uid != myUid else { return }
+        myUid = uid
+        myUsername = username
+        myEmoji = emoji
+        myLevel = level
+
+        stopListeners()
+
+        friendsListener = service.listenToFriends(uid: uid) { [weak self] friends in
+            self?.friends = friends.sorted { $0.username < $1.username }
+        }
+        requestsListener = service.listenToIncomingRequests(uid: uid) { [weak self] requests in
+            self?.incomingRequests = requests
+        }
+    }
+
+    func stop() {
+        stopListeners()
+        myUid = nil
+        friends = []
+        incomingRequests = []
+    }
+
+    private func stopListeners() {
+        friendsListener?.remove()
+        requestsListener?.remove()
+        friendsListener = nil
+        requestsListener = nil
+    }
+
+    // MARK: - Search
+
+    func search() {
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, let myUid else { return }
+        searchState = .searching
+        searchResult = nil
+        sendRequestState = .idle
+
+        Task {
+            do {
+                if let found = try await service.searchUser(username: query, myUid: myUid) {
+                    searchResult = found
+                    searchState = .found
+                } else {
+                    searchState = .notFound
+                }
+            } catch {
+                searchState = .error(error.localizedDescription)
+            }
+        }
+    }
+
+    func clearSearch() {
+        searchQuery = ""
+        searchResult = nil
+        searchState = .idle
+        sendRequestState = .idle
+    }
+
+    // MARK: - Send request
+
+    func sendRequest(to friend: Friend) {
+        guard let myUid else { return }
+        sendRequestState = .sending
+
+        Task {
+            do {
+                if try await service.areFriends(myUid: myUid, otherUid: friend.id) {
+                    sendRequestState = .alreadyFriends
+                    return
+                }
+                if try await service.hasPendingRequest(fromUid: myUid, toUid: friend.id) {
+                    sendRequestState = .pendingExists
+                    return
+                }
+                try await service.sendRequest(
+                    fromUid: myUid,
+                    fromUsername: myUsername,
+                    fromEmoji: myEmoji,
+                    fromLevel: myLevel,
+                    toUid: friend.id
+                )
+                sendRequestState = .sent
+            } catch {
+                sendRequestState = .error(error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: - Accept / decline
+
+    func acceptRequest(_ request: FriendRequest) {
+        Task {
+            try? await service.acceptRequest(request, myUsername: myUsername, myEmoji: myEmoji, myLevel: myLevel)
+        }
+    }
+
+    func declineRequest(_ request: FriendRequest) {
+        Task {
+            try? await service.declineRequest(request)
+        }
+    }
+
+    // MARK: - Remove friend
+
+    func removeFriend(_ friend: Friend) {
+        guard let myUid else { return }
+        Task {
+            try? await service.removeFriend(myUid: myUid, friendUid: friend.id)
+        }
+    }
+
+    // MARK: - Active lobby presence
+
+    /// Fetches and merges activeInviteCode into the friends list (one-shot, call on OnlineLobbyView appear).
+    func refreshActiveLobbyIds() {
+        let uids = friends.map(\.id)
+        guard !uids.isEmpty else { return }
+        Task {
+            let map = await service.fetchActiveLobbyIds(friendUIDs: uids)
+            for i in friends.indices {
+                friends[i].activeInviteCode = map[friends[i].id]
+            }
+        }
+    }
+
+    var friendsInLobby: [Friend] {
+        friends.filter { $0.activeInviteCode != nil }
+    }
+}

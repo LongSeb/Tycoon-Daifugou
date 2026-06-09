@@ -41,6 +41,7 @@ final class NavigationCoordinator {
     }
 
     func startMultiplayerGame(lobbyId: String, myUID: String) {
+        lobbyViewModel?.clearLobbyPresence()
         guard let service = multiplayerService else { return }
         let controller = MultiplayerGameController(lobbyId: lobbyId, myUID: myUID, service: service)
         controller.configure(

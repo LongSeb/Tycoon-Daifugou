@@ -3,6 +3,8 @@ import FirebaseFirestore
 import FirebaseFunctions
 import Foundation
 
+private let playersCollection = Firestore.firestore().collection("players")
+
 @MainActor
 final class MultiplayerService {
     private let functions: Functions
@@ -181,6 +183,15 @@ final class MultiplayerService {
 
         emoteAddedHandle = ref.observe(.childAdded, with: handler)
         emoteChangedHandle = ref.observe(.childChanged, with: handler)
+    }
+
+    // MARK: - Lobby presence (for friends list)
+
+    /// Writes the player's current invite code so friends can see and join.
+    /// Pass nil to clear presence (on leave / game starts).
+    func setActiveLobby(uid: String, inviteCode: String?) {
+        let value: Any = inviteCode.map { $0 as Any } ?? FieldValue.delete()
+        playersCollection.document(uid).setData(["activeInviteCode": value], merge: true)
     }
 
     func stopListeningToEmotes() {
