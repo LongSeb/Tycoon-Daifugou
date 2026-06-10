@@ -4,6 +4,7 @@ enum UnlockType {
     case title(String)
     case cardSkin(CardSkin)
     case profileBorder(ProfileBorder)
+    case gameboard(Gameboard)
     case featureGate(String)
     case prestigeBadge
 }
@@ -56,4 +57,26 @@ struct ProfileBorder: Identifiable, Hashable {
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
     static func == (lhs: ProfileBorder, rhs: ProfileBorder) -> Bool { lhs.id == rhs.id }
+}
+
+struct Gameboard: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let startColor: Color
+    let endColor: Color
+
+    var gradient: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .black,   location: 0.0),
+                .init(color: .black,   location: 0.28),
+                .init(color: endColor, location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    static func == (lhs: Gameboard, rhs: Gameboard) -> Bool { lhs.id == rhs.id }
 }

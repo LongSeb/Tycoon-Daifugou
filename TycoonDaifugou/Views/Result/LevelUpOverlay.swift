@@ -113,6 +113,9 @@ struct LevelUpOverlay: View {
         case .profileBorder(let border):
             Circle()
                 .stroke(border.color, lineWidth: 2.5)
+        case .gameboard(let board):
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(board.gradient)
         case .featureGate:
             Image(systemName: "chart.bar.fill")
                 .font(.system(size: 14))

@@ -87,6 +87,12 @@ extension ProfileData {
             CardSkin(id: "orange", name: "Orange", color: Color(hex: "#FFDCA9"), isFoil: false),
             CardSkin(id: "plum_purple", name: "Plum Purple", color: Color(hex: "#545B77"), isFoil: false),
             CardSkin(id: "shiny_black", name: "Shiny Black", color: Color(hex: "#171616"), isFoil: true),
+        ],
+        equippedGameboardID: nil,
+        unlockedGameboards: [],
+        lockedGameboards: [
+            Gameboard(id: "violet",  name: "Violet",  startColor: Color(hex: "#0D0B1A"), endColor: Color(hex: "#6F28BB")),
+            Gameboard(id: "crimson", name: "Crimson", startColor: Color(hex: "#150A0A"), endColor: Color(hex: "#8C1515")),
         ]
     )
 }

@@ -45,6 +45,7 @@ final class PlayerProfile {
     var equippedTitleID: String = "Commoner"
     var equippedSkinID: String = "default"
     var equippedBorderID: String? = nil
+    var equippedGameboardID: String? = nil
     var hasPrestigeBadge: Bool = false
     var hardModeWins: Int = 0
 
@@ -130,12 +131,23 @@ final class PlayerProfile {
         }
     }
 
+    var unlockedGameboards: [Gameboard] {
+        UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+            if case .gameboard(let g) = $0.type { return g } else { return nil }
+        }
+    }
+
     var isExtendedStatsUnlocked: Bool { unlockLevel >= 5 }
     var isExpertDifficultyUnlocked: Bool { unlockLevel >= 20 && hardModeWins >= 10 }
 
     var equippedBorder: ProfileBorder? {
         guard let id = equippedBorderID else { return nil }
         return unlockedBorders.first { $0.id == id }
+    }
+
+    var equippedGameboard: Gameboard? {
+        guard let id = equippedGameboardID else { return nil }
+        return unlockedGameboards.first { $0.id == id }
     }
 
     var equippedSkin: CardSkin {

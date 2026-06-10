@@ -56,8 +56,8 @@ struct TitlePickerSheet: View {
                     .fill(Color.white.opacity(0.05))
                     .frame(height: 1)
             }
-            ForEach(Array(lockedTitles.enumerated()), id: \.element) { index, _ in
-                lockedTitleRow()
+            ForEach(Array(lockedTitles.enumerated()), id: \.element) { index, title in
+                lockedTitleRow(title)
                 if index < lockedTitles.count - 1 {
                     Rectangle()
                         .fill(Color.white.opacity(0.05))
@@ -109,9 +109,12 @@ struct TitlePickerSheet: View {
         .background(isSelected ? accentColor.opacity(0.06) : Color.clear)
     }
 
-    private func lockedTitleRow() -> some View {
-        HStack(spacing: 12) {
-            Text("???")
+    private func lockedTitleRow(_ title: String) -> some View {
+        let level = UnlockRegistry.all.first {
+            if case .title(let t) = $0.type { return t == title } else { return false }
+        }?.level
+        return HStack(spacing: 12) {
+            Text(level.map { "??? · Lvl \($0)" } ?? "???")
                 .font(.custom("InstrumentSans-Regular", size: 15).weight(.medium).italic())
                 .foregroundStyle(Color.white.opacity(0.2))
             Spacer()

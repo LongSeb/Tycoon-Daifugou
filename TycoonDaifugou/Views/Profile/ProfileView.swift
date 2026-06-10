@@ -12,9 +12,7 @@ struct ProfileView: View {
     @Environment(SyncManager.self) private var syncManager
     @AppStorage("auth.guestModeEnabled") private var guestModeEnabled: Bool = false
     @State private var showingEditor = false
-    @State private var showingTitlePicker = false
-    @State private var showingSkinPicker = false
-    @State private var showingEmoteComingSoon = false
+    @State private var showingCustomizeSheet = false
     @State private var showingGuestPrompt = false
     @State private var showingSignIn = false
     @State private var motion = MotionManager()
@@ -68,26 +66,13 @@ struct ProfileView: View {
                 )
             }
         }
-        .sheet(isPresented: $showingTitlePicker) {
-            TitlePickerSheet(
-                titles: profile.unlockedTitles,
-                lockedTitles: profile.lockedTitles,
-                currentTitle: profile.equippedTitle,
-                onSelect: { store?.updateEquippedTitle($0) }
+        .sheet(isPresented: $showingCustomizeSheet) {
+            CustomizeSheet(
+                profile: profile,
+                onSkinSelect: { store?.updateEquippedSkin($0.id) },
+                onTitleSelect: { store?.updateEquippedTitle($0) },
+                onGameboardSelect: { store?.updateEquippedGameboard($0) }
             )
-        }
-        .sheet(isPresented: $showingSkinPicker) {
-            CardSkinPickerSheet(
-                skins: profile.unlockedSkins,
-                lockedSkins: profile.lockedSkins,
-                currentSkinID: profile.equippedSkinID,
-                onSelect: { store?.updateEquippedSkin($0.id) }
-            )
-        }
-        .alert("Coming Soon!", isPresented: $showingEmoteComingSoon) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Emote customization is coming in a future update.")
         }
         .alert("Sign in to customize", isPresented: $showingGuestPrompt) {
             Button("Sign in") { showingSignIn = true }
@@ -262,17 +247,24 @@ struct ProfileView: View {
                     .padding(.bottom, 14)
             }
 
-            HStack(spacing: 8) {
-                customizeButton(icon: "paintpalette", label: "Card Skin") {
-                    if isGuest { showingGuestPrompt = true } else { showingSkinPicker = true }
+            Button {
+                if isGuest { showingGuestPrompt = true } else { showingCustomizeSheet = true }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isGuest ? "lock.fill" : "wand.and.sparkles")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Customize")
+                        .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
+                        .tracking(0.2)
                 }
-                customizeButton(icon: "sparkles", label: "Title") {
-                    if isGuest { showingGuestPrompt = true } else { showingTitlePicker = true }
-                }
-                customizeButton(icon: "face.smiling", label: "Emotes") {
-                    showingEmoteComingSoon = true
-                }
+                .foregroundStyle(isGuest ? Color.textTertiary : Color.textSecondary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .background(Color.tycoonCard)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .clipShape(Capsule())
             }
+            .buttonStyle(.plain)
             .padding(.bottom, 16)
 
             HStack(spacing: 8) {
@@ -283,28 +275,6 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 22)
-    }
-
-    private func customizeButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: isGuest ? "lock.fill" : icon)
-                    .font(.system(size: 11, weight: .medium))
-                Text(label)
-                    .font(.custom("InstrumentSans-Regular", size: 12).weight(.semibold))
-                    .tracking(0.2)
-            }
-            .foregroundStyle(isGuest ? Color.textTertiary : Color.textSecondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Color.tycoonCard)
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private var guestModePill: some View {
