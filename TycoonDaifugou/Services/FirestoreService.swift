@@ -18,6 +18,7 @@ struct CloudPlayerSnapshot: Codable, Sendable {
     var equippedTitleID: String
     var equippedSkinID: String
     var equippedBorderID: String?
+    var equippedGameboardID: String?
     var hasPrestigeBadge: Bool
     var hardModeWins: Int
     var prestigeLevel: Int

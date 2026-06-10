@@ -229,7 +229,8 @@ struct RootView: View {
                     onGameEnded: { coordinator.showResults(for: $0) },
                     humanEquippedTitle: coordinator.store?.profile.equippedTitleID,
                     humanEquippedBorder: coordinator.store?.profile.equippedBorder,
-                    humanEquippedSkin: coordinator.store?.profile.equippedSkin
+                    humanEquippedSkin: coordinator.store?.profile.equippedSkin,
+                    humanEquippedGameboard: coordinator.store?.profile.equippedGameboard
                 )
                 .id(ObjectIdentifier(controller))
                 .toolbar(.hidden, for: .navigationBar)

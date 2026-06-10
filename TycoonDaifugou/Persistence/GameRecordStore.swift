@@ -61,6 +61,12 @@ final class GameRecordStore {
         profileDidChange?()
     }
 
+    func updateEquippedGameboard(_ gameboardID: String?) {
+        profile.equippedGameboardID = gameboardID
+        try? context.save()
+        profileDidChange?()
+    }
+
     func resetForSignOut() {
         profile.username = "TycoonPlayer"
         try? context.save()
@@ -91,6 +97,7 @@ final class GameRecordStore {
         profile.equippedTitleID = snapshot.equippedTitleID
         profile.equippedSkinID = snapshot.equippedSkinID
         profile.equippedBorderID = snapshot.equippedBorderID
+        profile.equippedGameboardID = snapshot.equippedGameboardID
         profile.hasPrestigeBadge = snapshot.hasPrestigeBadge
         profile.hardModeWins = snapshot.hardModeWins
         profile.prestigeLevel = snapshot.prestigeLevel
@@ -557,6 +564,15 @@ final class GameRecordStore {
                     if case .cardSkin(let skin) = $0.type, !unlockedIDs.contains(skin.id) { return skin }
                     return nil
                 }
+            }(),
+            equippedGameboardID: profile.equippedGameboardID,
+            unlockedGameboards: profile.unlockedGameboards,
+            lockedGameboards: {
+                let unlockedIDs = Set(profile.unlockedGameboards.map(\.id))
+                return UnlockRegistry.all.compactMap {
+                    if case .gameboard(let g) = $0.type, !unlockedIDs.contains(g.id) { return g }
+                    return nil
+                }
             }()
         )
     }
@@ -681,6 +697,7 @@ final class GameRecordStore {
         case .title:         return .star
         case .cardSkin:      return .lock
         case .profileBorder: return .star
+        case .gameboard:     return .star
         case .featureGate:   return .chart
         case .prestigeBadge: return .badge
         }

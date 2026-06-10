@@ -35,6 +35,9 @@ struct ProfileData {
     let lockedTitles: [String]
     let unlockedSkins: [CardSkin]
     let lockedSkins: [CardSkin]
+    let equippedGameboardID: String?
+    let unlockedGameboards: [Gameboard]
+    let lockedGameboards: [Gameboard]
 }
 
 struct ExtendedStatsData {

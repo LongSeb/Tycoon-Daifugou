@@ -10,6 +10,15 @@ struct CardSkinPickerSheet: View {
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
 
+    private var lockedSkinsWithLevel: [(CardSkin, Int)] {
+        let unlockedIDs = Set(skins.map(\.id))
+        return UnlockRegistry.all.compactMap { def in
+            guard case .cardSkin(let s) = def.type,
+                  !unlockedIDs.contains(s.id) else { return nil }
+            return (s, def.level)
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.tycoonBlack.ignoresSafeArea()
@@ -53,8 +62,8 @@ struct CardSkinPickerSheet: View {
             ForEach(skins) { skin in
                 skinCell(skin)
             }
-            ForEach(lockedSkins) { skin in
-                lockedSkinCell(skin)
+            ForEach(lockedSkinsWithLevel, id: \.0.id) { skin, level in
+                lockedSkinCell(skin, requiredLevel: level)
             }
         }
         .padding(.horizontal, 16)
@@ -102,7 +111,7 @@ struct CardSkinPickerSheet: View {
         .buttonStyle(.plain)
     }
 
-    private func lockedSkinCell(_ skin: CardSkin) -> some View {
+    private func lockedSkinCell(_ skin: CardSkin, requiredLevel: Int) -> some View {
         VStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.white.opacity(0.06))
@@ -117,7 +126,7 @@ struct CardSkinPickerSheet: View {
                         .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
                 )
 
-            Text("Locked")
+            Text("Lvl \(requiredLevel)")
                 .font(.custom("InstrumentSans-Regular", size: 11).weight(.medium))
                 .foregroundStyle(Color.white.opacity(0.2))
                 .lineLimit(1)

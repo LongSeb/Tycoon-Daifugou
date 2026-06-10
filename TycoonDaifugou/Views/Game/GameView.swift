@@ -8,6 +8,7 @@ struct GameView: View {
     var humanEquippedTitle: String? = nil
     var humanEquippedBorder: ProfileBorder? = nil
     var humanEquippedSkin: CardSkin? = nil
+    var humanEquippedGameboard: Gameboard? = nil
 
     @State private var motionManager = MotionManager()
     @State private var showRules = false
@@ -58,7 +59,11 @@ struct GameView: View {
     private var gameContent: some View {
         ZStack {
             ZStack(alignment: .bottom) {
-                Color.tycoonBlack.ignoresSafeArea()
+                if let gameboard = humanEquippedGameboard {
+                    gameboard.gradient.ignoresSafeArea()
+                } else {
+                    Color.tycoonBlack.ignoresSafeArea()
+                }
 
                 VStack(alignment: .leading, spacing: 0) {
                     topBar

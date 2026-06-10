@@ -45,8 +45,12 @@ enum UnlockRegistry {
         .init(level: 9,  type: .profileBorder(.init(
             id: "royal_red_border", name: "Royal Red",
             color: Color(hex: "#AC2317"), isAnimated: false)), displayName: "Border: Royal Red"),
-        .init(level: 10, type: .title("All The Primes"),   displayName: "Title: All The Primes"),
-        .init(level: 11, type: .title("Lady Amagi"),       displayName: "Title: Lady Amagi"),
+        .init(level: 11, type: .title("All The Primes"),   displayName: "Title: All The Primes"),
+        .init(level: 10, type: .gameboard(.init(
+            id: "violet",    name: "Violet",
+            startColor: Color(hex: "#0D0B1A"), endColor: Color(hex: "#6F28BB"))),
+                                                            displayName: "Gameboard: Violet"),
+        .init(level: 13, type: .title("Lady Amagi"),       displayName: "Title: Lady Amagi"),
         .init(level: 12, type: .cardSkin(.init(
             id: "pretty_pink", name: "Cherry Blossom",
             color: Color(hex: "#f0e4e6"), isFoil: false,
@@ -65,24 +69,33 @@ enum UnlockRegistry {
             id: "repeat_blue", name: "Repeat Blue",
             color: Color(hex: "#99DAFF"), isFoil: false)),  displayName: "Card Skin: Repeat Blue"),
         .init(level: 15, type: .title("Kissing Kings"),    displayName: "Title: Kissing Kings"),
-        .init(level: 16, type: .title("Truth Seeker"),     displayName: "Title: Truth Seeker"),
+        .init(level: 21, type: .title("Truth Seeker"),     displayName: "Title: Truth Seeker"),
         .init(level: 17, type: .profileBorder(.init(
             id: "purple", name: "Purple",
             color: Color(hex: "#766ED9"), isAnimated: false)), displayName: "Border: Purple"),
-        .init(level: 18, type: .title("Kingpin of Steel"), displayName: "Title: Kingpin of Steel"),
+        .init(level: 22, type: .title("Kingpin of Steel"), displayName: "Title: Kingpin of Steel"),
+        .init(level: 18, type: .gameboard(.init(
+            id: "crimson",   name: "Crimson",
+            startColor: Color(hex: "#150A0A"), endColor: Color(hex: "#8C1515"))),
+                                                            displayName: "Gameboard: Crimson"),
         .init(level: 19, type: .cardSkin(.init(
             id: "orange", name: "Orange",
             color: Color(hex: "#FFDCA9"), isFoil: false)),  displayName: "Card Skin: Orange"),
         .init(level: 20, type: .featureGate("expertDifficulty"), displayName: "Expert Difficulty Unlocked"),
-        .init(level: 21, type: .title("The High Roller"),  displayName: "Title: The High Roller"),
-        .init(level: 22, type: .profileBorder(.init(
-            id: "gold_foil", name: "Gold Foil",
-            color: Color(hex: "#C9A84C"), isAnimated: true)), displayName: "Border: Gold Foil"),
-        .init(level: 23, type: .title("Chad"),             displayName: "Title: Chad"),
+        .init(level: 23, type: .title("The High Roller"),  displayName: "Title: The High Roller"),
+        .init(level: 30, type: .title("Chad"),             displayName: "Title: Chad"),
         .init(level: 24, type: .cardSkin(.init(
             id: "plum_purple", name: "Plum Purple",
             color: Color(hex: "#545B77"), isFoil: false, isDark: true)),  displayName: "Card Skin: Plum Purple"),
-        .init(level: 25, type: .title("Tycoon"),           displayName: "Title: Tycoon"),
+        .init(level: 36, type: .title("Tycoon"),           displayName: "Title: Tycoon"),
+        .init(level: 25, type: .gameboard(.init(
+            id: "ocean",     name: "Ocean",
+            startColor: Color(hex: "#080F1A"), endColor: Color(hex: "#0D4F7C"))),
+                                                            displayName: "Gameboard: Ocean"),
+        .init(level: 33, type: .gameboard(.init(
+            id: "forest",    name: "Forest",
+            startColor: Color(hex: "#07130A"), endColor: Color(hex: "#115C28"))),
+                                                            displayName: "Gameboard: Forest"),
         .init(level: 28, type: .cardSkin(.init(
             id: "subway", name: "Subway",
             color: Color(hex: "#DEDEDE"), isFoil: false,
@@ -95,6 +108,13 @@ enum UnlockRegistry {
             strongTextShadow: true,
             textShadowColor: .white,
             customAnimation: .subway)),                     displayName: "Card Skin: Subway"),
+        .init(level: 40, type: .profileBorder(.init(
+            id: "gold_foil", name: "Gold Foil",
+            color: Color(hex: "#C9A84C"), isAnimated: true)), displayName: "Border: Gold Foil"),
+        .init(level: 42, type: .gameboard(.init(
+            id: "aurora",    name: "Aurora",
+            startColor: Color(hex: "#0A1A1F"), endColor: Color(hex: "#0EA5A0"))),
+                                                            displayName: "Gameboard: Aurora"),
         .init(level: 50, type: .prestigeBadge,             displayName: "Prestige Badge"),
         .init(level: 50, type: .cardSkin(.init(
             id: "shiny_black", name: "Shiny Black",
@@ -102,6 +122,12 @@ enum UnlockRegistry {
     ]
 
     static let defaultSkin = CardSkin(id: "default", name: "Cream", color: .cardCream, isFoil: false)
+
+    static func gameboard(withID id: String) -> Gameboard? {
+        all.compactMap {
+            if case .gameboard(let g) = $0.type { return g } else { return nil }
+        }.first { $0.id == id }
+    }
 
     static func skin(withID id: String) -> CardSkin? {
         all.compactMap {
