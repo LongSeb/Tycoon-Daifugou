@@ -70,6 +70,9 @@ enum UnlockRegistry {
             color: Color(hex: "#99DAFF"), isFoil: false)),  displayName: "Card Skin: Repeat Blue"),
         .init(level: 15, type: .title("Kissing Kings"),    displayName: "Title: Kissing Kings"),
         .init(level: 21, type: .title("Truth Seeker"),     displayName: "Title: Truth Seeker"),
+        .init(level: 16, type: .profileBorder(.init(
+            id: "repeat_blue", name: "Repeat Blue",
+            color: Color(hex: "#99DAFF"), isAnimated: false)), displayName: "Border: Repeat Blue"),
         .init(level: 17, type: .profileBorder(.init(
             id: "purple", name: "Purple",
             color: Color(hex: "#766ED9"), isAnimated: false)), displayName: "Border: Purple"),
@@ -92,6 +95,13 @@ enum UnlockRegistry {
             id: "ocean",     name: "Ocean",
             startColor: Color(hex: "#080F1A"), endColor: Color(hex: "#0D4F7C"))),
                                                             displayName: "Gameboard: Ocean"),
+        .init(level: 26, type: .profileBorder(.init(
+            id: "orange", name: "Orange",
+            color: Color(hex: "#E8720A"), isAnimated: false)), displayName: "Border: Orange"),
+        .init(level: 27, type: .title("Ace of Spades"),     displayName: "Title: Ace of Spades"),
+        .init(level: 29, type: .profileBorder(.init(
+            id: "yellow", name: "Yellow",
+            color: Color(hex: "#FFE000"), isAnimated: false)), displayName: "Border: Yellow"),
         .init(level: 33, type: .gameboard(.init(
             id: "forest",    name: "Forest",
             startColor: Color(hex: "#07130A"), endColor: Color(hex: "#115C28"))),
@@ -108,13 +118,14 @@ enum UnlockRegistry {
             strongTextShadow: true,
             textShadowColor: .white,
             customAnimation: .subway)),                     displayName: "Card Skin: Subway"),
+        .init(level: 38, type: .title("End-Time Survivor"),  displayName: "Title: End-Time Survivor"),
         .init(level: 40, type: .profileBorder(.init(
             id: "gold_foil", name: "Gold Foil",
             color: Color(hex: "#C9A84C"), isAnimated: true)), displayName: "Border: Gold Foil"),
         .init(level: 42, type: .gameboard(.init(
-            id: "aurora",    name: "Aurora",
-            startColor: Color(hex: "#0A1A1F"), endColor: Color(hex: "#0EA5A0"))),
-                                                            displayName: "Gameboard: Aurora"),
+            id: "aurora",    name: "Rose",
+            startColor: Color(hex: "#1A080F"), endColor: Color(hex: "#B52262"))),
+                                                            displayName: "Gameboard: Rose"),
         .init(level: 50, type: .prestigeBadge,             displayName: "Prestige Badge"),
         .init(level: 50, type: .cardSkin(.init(
             id: "shiny_black", name: "Shiny Black",
