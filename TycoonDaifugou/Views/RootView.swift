@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var showSignInRequiredAlert = false
     @State private var friendsVM = FriendsViewModel()
     @State private var showingFriends = false
+    @State private var dismissedBannerIDs: Set<String> = []
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncManager.self) private var syncManager
     @Environment(AuthService.self) private var authService
@@ -22,15 +23,6 @@ struct RootView: View {
                 }
         }
         .preferredColorScheme(.dark)
-        .onReceive(NotificationCenter.default.publisher(for: .didTapFriendRequestNotification)) { _ in
-            showingFriends = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .didTapLobbyInviteNotification)) { note in
-            guard authService.isAuthenticated, let code = note.object as? String else { return }
-            coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
-            coordinator.lobbyViewModel?.inviteCodeInput = code
-            coordinator.lobbyViewModel?.joinWithCode()
-        }
         .alert(
             "Quit game?",
             isPresented: $coordinator.showingQuitConfirm
@@ -98,7 +90,7 @@ struct RootView: View {
     private var tabRoot: some View {
         ZStack(alignment: .bottom) {
             // Lobby invite banner — shown at top when a friend sends an invite
-            if let invite = friendsVM.pendingLobbyInvites.first {
+            if let invite = friendsVM.pendingLobbyInvites.first(where: { !dismissedBannerIDs.contains($0.id) }) {
                 VStack {
                     LobbyInviteBanner(
                         invite: invite,
@@ -109,7 +101,7 @@ struct RootView: View {
                             coordinator.lobbyViewModel?.inviteCodeInput = inviteCode
                             coordinator.lobbyViewModel?.joinWithCode()
                         },
-                        onDismiss: { friendsVM.dismissLobbyInvite(invite) }
+                        onDismiss: { dismissedBannerIDs.insert(invite.id) }
                     )
                     .zIndex(100)
                     .padding(.top, 8)
@@ -142,7 +134,7 @@ struct RootView: View {
                             coordinator.startOnlinePlay(myUID: authService.currentUser?.uid)
                         },
                         onFriendsTapped: { showingFriends = true },
-                        pendingRequestCount: friendsVM.incomingRequests.count
+                        pendingRequestCount: friendsVM.incomingRequests.count + friendsVM.inboxInvites.count
                     )
                 case .profile:
                     if let store = coordinator.store {
@@ -152,14 +144,14 @@ struct RootView: View {
                             onSettingsTapped: { coordinator.showSettings() },
                             onPrestigeActivate: { store.reactivatePrestigePrompt() },
                             onFriendsTapped: { showingFriends = true },
-                            pendingRequestCount: friendsVM.incomingRequests.count
+                            pendingRequestCount: friendsVM.incomingRequests.count + friendsVM.inboxInvites.count
                         )
                     } else {
                         ProfileView(
                             profile: .preview,
                             onSettingsTapped: { coordinator.showSettings() },
                             onFriendsTapped: { showingFriends = true },
-                            pendingRequestCount: friendsVM.incomingRequests.count
+                            pendingRequestCount: friendsVM.incomingRequests.count + friendsVM.inboxInvites.count
                         )
                     }
                 }

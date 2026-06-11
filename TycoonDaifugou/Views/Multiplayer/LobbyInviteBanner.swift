@@ -60,5 +60,13 @@ struct LobbyInviteBanner: View {
         .shadow(color: .black.opacity(0.4), radius: 20, y: 8)
         .padding(.horizontal, 16)
         .transition(.move(edge: .top).combined(with: .opacity))
+        .gesture(
+            DragGesture()
+                .onEnded { value in
+                    if value.translation.height < -40 {
+                        onDismiss()
+                    }
+                }
+        )
     }
 }

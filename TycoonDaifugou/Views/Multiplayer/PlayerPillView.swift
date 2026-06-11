@@ -16,7 +16,6 @@ struct PlayerPillView: View {
     @State private var statsLoaded = false
     @State private var addState: AddState = .idle
     @State private var isVisible = false
-    @State private var dragOffset: CGFloat = 0
 
     enum AddState: Equatable { case idle, sending, sent, alreadySent }
 
@@ -32,12 +31,27 @@ struct PlayerPillView: View {
                 .animation(.easeInOut(duration: 0.25), value: isVisible)
 
             VStack(spacing: 0) {
-                // Drag handle
-                Capsule()
-                    .fill(Color.white.opacity(0.2))
-                    .frame(width: 36, height: 4)
-                    .padding(.top, 14)
-                    .padding(.bottom, 20)
+                // Handle + close button
+                ZStack {
+                    Capsule()
+                        .fill(Color.white.opacity(0.2))
+                        .frame(width: 36, height: 4)
+                    HStack {
+                        Spacer()
+                        Button(action: { hide() }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.textSecondary)
+                                .frame(width: 28, height: 28)
+                                .background(Color.white.opacity(0.08))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 16)
+                    }
+                }
+                .padding(.top, 14)
+                .padding(.bottom, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 0) {
@@ -83,26 +97,8 @@ struct PlayerPillView: View {
                 )
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
             )
-            .offset(y: isVisible ? dragOffset : 500)
+            .offset(y: isVisible ? 0 : 500)
             .animation(.spring(response: 0.4, dampingFraction: 0.85), value: isVisible)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 15)
-                    .onChanged { value in
-                        let translation = value.translation.height
-                        if translation > 0 { dragOffset = translation }
-                    }
-                    .onEnded { value in
-                        let translation = value.translation.height
-                        let predicted = value.predictedEndTranslation.height
-                        if translation > 120 || predicted > 300 {
-                            hide()
-                        } else {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                dragOffset = 0
-                            }
-                        }
-                    }
-            )
         }
         .task { await loadStats() }
         .onAppear {
@@ -318,7 +314,6 @@ struct PlayerPillView: View {
     private func hide() {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
             isVisible = false
-            dragOffset = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             onDismiss()

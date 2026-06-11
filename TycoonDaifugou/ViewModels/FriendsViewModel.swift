@@ -161,6 +161,24 @@ final class FriendsViewModel {
 
     // MARK: - Lobby invites
 
+    private static let inviteExpiryInterval: TimeInterval = 5 * 60
+
+    var inboxInvites: [LobbyInvite] {
+        let cutoff = Date().addingTimeInterval(-Self.inviteExpiryInterval)
+        return pendingLobbyInvites
+            .filter { $0.sentAt > cutoff }
+            .sorted { $0.sentAt < $1.sentAt }
+    }
+
+    func sweepExpiredInvites() {
+        guard let myUid else { return }
+        let cutoff = Date().addingTimeInterval(-Self.inviteExpiryInterval)
+        let expired = pendingLobbyInvites.filter { $0.sentAt <= cutoff }
+        for invite in expired {
+            Task { await service.dismissLobbyInvite(uid: myUid, inviteId: invite.id) }
+        }
+    }
+
     func sendLobbyInvite(to friend: Friend, inviteCode: String) {
         guard let myUid else { return }
         Task {
