@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct FriendsView: View {
@@ -6,13 +7,15 @@ struct FriendsView: View {
 
     @State private var showingAddFriend = false
     @State private var selectedFriend: Friend? = nil
+    @State private var now = Date()
+    private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.tycoonBlack.ignoresSafeArea()
 
-                if vm.friends.isEmpty && vm.incomingRequests.isEmpty {
+                if vm.friends.isEmpty && vm.incomingRequests.isEmpty && vm.inboxInvites.isEmpty {
                     emptyState
                 } else {
                     scrollContent
@@ -21,6 +24,10 @@ struct FriendsView: View {
             .navigationTitle("Friends")
             .navigationBarTitleDisplayMode(.large)
             .preferredColorScheme(.dark)
+            .onReceive(refreshTimer) { _ in
+                now = Date()
+                vm.sweepExpiredInvites()
+            }
             .sheet(isPresented: $showingAddFriend) {
                 AddFriendView()
                     .environment(vm)
@@ -30,6 +37,7 @@ struct FriendsView: View {
                     friend: friend,
                     onRemove: { vm.removeFriend(friend) }
                 )
+                .interactiveDismissDisabled(true)
             }
         }
     }
@@ -39,6 +47,9 @@ struct FriendsView: View {
     private var scrollContent: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
+                if !vm.inboxInvites.isEmpty {
+                    inboxSection
+                }
                 if !vm.incomingRequests.isEmpty {
                     requestsSection
                 }
@@ -48,6 +59,86 @@ struct FriendsView: View {
             }
             .padding(.bottom, 40)
         }
+    }
+
+    // MARK: - Inbox (game invites)
+
+    private var inboxSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionLabel("INBOX (\(vm.inboxInvites.count))")
+                .padding(.horizontal, 20)
+
+            VStack(spacing: 10) {
+                ForEach(vm.inboxInvites) { invite in
+                    inboxRow(invite)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 28)
+    }
+
+    private func inboxRow(_ invite: LobbyInvite) -> some View {
+        HStack(spacing: 14) {
+            Text(invite.fromEmoji)
+                .font(.system(size: 26))
+                .frame(width: 48, height: 48)
+                .background(Color.white.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(invite.fromUsername)
+                    .font(.cardTitle)
+                    .foregroundStyle(Color.textPrimary)
+                Text(expiryLabel(for: invite))
+                    .font(.tycoonCaption)
+                    .foregroundStyle(Color.cardMint.opacity(0.8))
+            }
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                Button {
+                    vm.dismissLobbyInvite(invite)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.textTertiary)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    vm.dismissLobbyInvite(invite)
+                    onJoinLobby?(invite.inviteCode)
+                } label: {
+                    Text("Join")
+                        .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
+                        .foregroundStyle(Color.tycoonBlack)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.cardMint)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.04))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.cardMint.opacity(0.2), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func expiryLabel(for invite: LobbyInvite) -> String {
+        let remaining = (5 * 60) - now.timeIntervalSince(invite.sentAt)
+        if remaining <= 60 { return "Expires in < 1 min" }
+        return "Expires in \(Int(remaining / 60)) min"
     }
 
     // MARK: - Incoming requests

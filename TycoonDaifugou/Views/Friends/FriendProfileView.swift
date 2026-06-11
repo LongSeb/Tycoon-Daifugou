@@ -50,8 +50,8 @@ struct FriendProfileView: View {
     private var topBar: some View {
         HStack {
             Button(action: { dismiss() }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
                     .frame(width: 32, height: 32)
                     .background(Color.tycoonCard)

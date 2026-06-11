@@ -123,6 +123,27 @@ final class FirestoreService {
         playerDoc(uid).collection("games")
     }
 
+    private func friendsCollection(_ uid: String) -> CollectionReference {
+        playerDoc(uid).collection("friends")
+    }
+
+    // MARK: Friend profile sync
+
+    /// Propagates the user's current username/emoji/level into every friend's
+    /// copy of this user. Called after any profile change so friends always see
+    /// up-to-date info without a full re-fetch.
+    func syncProfileToFriends(uid: String, username: String, emoji: String, level: Int) async {
+        guard let snapshot = try? await friendsCollection(uid).getDocuments(),
+              !snapshot.documents.isEmpty else { return }
+        let batch = db.batch()
+        for doc in snapshot.documents {
+            let friendUID = doc.documentID
+            let ref = friendsCollection(friendUID).document(uid)
+            batch.updateData(["username": username, "emoji": emoji, "level": level], forDocument: ref)
+        }
+        try? await batch.commit()
+    }
+
     /// Reads the player document. Returns nil when the doc doesn't exist (first sign-in
     /// on a new account / a wiped account).
     func fetchPlayer(uid: String) async throws -> CloudPlayerSnapshot? {

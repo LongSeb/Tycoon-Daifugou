@@ -138,8 +138,12 @@ final class SyncManager {
         guard let uid = Auth.auth().currentUser?.uid else { return }
         guard let store else { return }
         let playerSnap = makePlayerSnapshot(from: store.profile)
+        let username = store.profile.username
+        let emoji = store.profile.emoji
+        let level = store.profile.currentLevel
         Task { [firestore] in
             try? await firestore.writePlayer(uid: uid, snapshot: playerSnap)
+            await firestore.syncProfileToFriends(uid: uid, username: username, emoji: emoji, level: level)
         }
     }
 
@@ -182,6 +186,8 @@ final class SyncManager {
 
         store.updateProfile(emoji: emoji, username: trimmed)
         needsUsernameSetup = false
+        let level = store.profile.currentLevel
+        Task { await firestore.syncProfileToFriends(uid: uid, username: trimmed, emoji: emoji, level: level) }
         return true
     }
 
