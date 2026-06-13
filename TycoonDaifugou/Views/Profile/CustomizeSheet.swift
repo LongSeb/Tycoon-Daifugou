@@ -67,7 +67,7 @@ struct CustomizeSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.height(320)])
+        .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.height(320)])
         .presentationDragIndicator(.hidden)
         .sheet(isPresented: $showingSkinPicker) {
             CardSkinPickerSheet(
@@ -76,6 +76,8 @@ struct CustomizeSheet: View {
                 currentSkinID: profile.equippedSkinID,
                 onSelect: onSkinSelect
             )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: $showingTitlePicker) {
             TitlePickerSheet(
@@ -84,6 +86,8 @@ struct CustomizeSheet: View {
                 currentTitle: profile.equippedTitle,
                 onSelect: onTitleSelect
             )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: $showingGameboardPicker) {
             GameboardPickerSheet(
@@ -92,6 +96,8 @@ struct CustomizeSheet: View {
                 currentGameboardID: profile.equippedGameboardID,
                 onSelect: onGameboardSelect
             )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .alert("Coming Soon!", isPresented: $showingEmoteAlert) {
             Button("OK", role: .cancel) {}

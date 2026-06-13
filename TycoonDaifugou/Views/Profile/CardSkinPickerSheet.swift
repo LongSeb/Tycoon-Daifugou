@@ -9,6 +9,7 @@ struct CardSkinPickerSheet: View {
     let onSelect: (CardSkin) -> Void
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private var lockedSkinsWithLevel: [(CardSkin, Int)] {
         let unlockedIDs = Set(skins.map(\.id))
@@ -31,7 +32,7 @@ struct CardSkinPickerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(isIPad ? [.large] : [.medium, .large])
         .presentationDragIndicator(.hidden)
     }
 

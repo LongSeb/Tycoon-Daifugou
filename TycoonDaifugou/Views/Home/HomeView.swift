@@ -54,6 +54,7 @@ struct HomeView: View {
                 }
                 .padding(.bottom, 100)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .preferredColorScheme(.dark)
     }
@@ -157,9 +158,13 @@ struct HomeView: View {
                         .id(GameMode.custom)
                     }
                     .scrollTargetLayout()
-                    .padding(.horizontal, 24)
                 }
-                .scrollTargetBehavior(.viewAligned)
+                .contentMargins(.horizontal, 24, for: .scrollContent)
+                .scrollTargetBehavior(
+                    UIDevice.current.userInterfaceIdiom == .pad
+                        ? .viewAligned(limitBehavior: .always)
+                        : .viewAligned
+                )
                 .scrollPosition(id: $scrolledMode)
             }
             .frame(height: 120)
@@ -176,6 +181,7 @@ struct HomeView: View {
         .padding(.bottom, 20)
         .sheet(isPresented: $showCustomSettings) {
             CustomGameSettingsView(isExpertUnlocked: state.isExpertUnlocked)
+                .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showDifficultyPicker) {
@@ -185,6 +191,8 @@ struct HomeView: View {
                 hardModeWins: state.hardModeWins,
                 onSelect: { _ in onPlayTapped() }
             )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium])
+            .presentationDragIndicator(.visible)
         }
     }
 
