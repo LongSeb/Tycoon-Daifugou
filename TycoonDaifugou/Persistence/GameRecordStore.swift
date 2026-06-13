@@ -420,7 +420,8 @@ final class GameRecordStore {
             totalGamesWon: wins,
             lastGame: last,
             recentGames: recent,
-            isExpertUnlocked: profile.isExpertDifficultyUnlocked
+            isExpertUnlocked: profile.isExpertDifficultyUnlocked,
+            hardModeWins: profile.hardModeWins
         )
     }
 
@@ -469,6 +470,7 @@ final class GameRecordStore {
 
         let futureUnlocks = UnlockRegistry.all
             .filter { $0.level > currentLevel }
+            .sorted { $0.level < $1.level }
             .prefix(4)
 
         let nextUnlock: UnlockItem

@@ -11,6 +11,7 @@ struct WaitingRoomView: View {
     @State private var now: Date = Date()
     @State private var showingInviteFriends = false
     @State private var selectedPlayerPill: PlayerPillData? = nil
+    @State private var codeCopied = false
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var elapsedString: String {
@@ -209,10 +210,57 @@ struct WaitingRoomView: View {
         return nil
     }
 
+    // MARK: - Invite code card
+
+    @ViewBuilder
+    private var inviteCodeCard: some View {
+        if let code = inviteCode {
+            Button {
+                UIPasteboard.general.string = code
+                withAnimation(.easeInOut(duration: 0.15)) { codeCopied = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    withAnimation(.easeInOut(duration: 0.15)) { codeCopied = false }
+                }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("ROOM CODE")
+                            .font(.tycoonCaption)
+                            .foregroundStyle(Color.textTertiary)
+                            .tracking(2.0)
+
+                        Text(code)
+                            .font(.system(size: 28, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.textPrimary)
+                            .tracking(4)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: codeCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(codeCopied ? Color.cardMint : Color.textTertiary)
+                        .animation(.easeInOut(duration: 0.15), value: codeCopied)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(Color.white.opacity(0.05))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     // MARK: - Bottom actions
 
     private var bottomActions: some View {
         VStack(spacing: 12) {
+            inviteCodeCard
+
             if inviteCode != nil {
                 Button {
                     showingInviteFriends = true

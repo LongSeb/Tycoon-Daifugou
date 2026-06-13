@@ -156,7 +156,11 @@ final class FirestoreService {
     /// `updatedAt` so we can debug staleness later without touching the snapshot type.
     func writePlayer(uid: String, snapshot: CloudPlayerSnapshot) async throws {
         try playerDoc(uid).setData(from: snapshot, merge: false) { _ in }
-        try await playerDoc(uid).setData(["updatedAt": FieldValue.serverTimestamp()], merge: true)
+        try await playerDoc(uid).setData(["updatedAt": FieldValue.serverTimestamp(), "lastActive": FieldValue.serverTimestamp()], merge: true)
+    }
+
+    func touchLastActive(uid: String) async {
+        try? await playerDoc(uid).setData(["lastActive": FieldValue.serverTimestamp()], merge: true)
     }
 
     /// Creates the player document only if it doesn't already exist (new device,
