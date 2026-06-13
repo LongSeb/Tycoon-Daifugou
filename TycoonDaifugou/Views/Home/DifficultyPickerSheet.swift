@@ -7,6 +7,7 @@ import TycoonDaifugouKit
 struct DifficultyPickerSheet: View {
     @Binding var isPresented: Bool
     var isExpertUnlocked: Bool = false
+    var hardModeWins: Int = 0
 
     /// Called once the user picks a difficulty. The sheet writes the value to
     /// AppStorage before invoking, so callers don't need to thread it through.
@@ -89,6 +90,11 @@ struct DifficultyPickerSheet: View {
                         .foregroundStyle(Color.textTertiary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if difficulty == .expert && isLocked {
+                        expertProgressIndicator
+                            .padding(.top, 6)
+                    }
                 }
 
                 Spacer()
@@ -110,6 +116,29 @@ struct DifficultyPickerSheet: View {
         .buttonStyle(.plain)
         .disabled(isLocked)
         .opacity(isLocked ? 0.45 : 1.0)
+    }
+
+    private var expertProgressIndicator: some View {
+        let wins = min(hardModeWins, 10)
+        let progress = Double(wins) / 10.0
+        return VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 4)
+                    Capsule()
+                        .fill(Color.cardLavender)
+                        .frame(width: geo.size.width * progress, height: 4)
+                }
+            }
+            .frame(height: 4)
+            .frame(maxWidth: 140)
+
+            Text("\(wins) / 10 hard wins")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.cardLavender.opacity(0.9))
+        }
     }
 
     // MARK: - Copy

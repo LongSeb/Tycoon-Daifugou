@@ -201,14 +201,16 @@ final class FriendsViewModel {
 
     // MARK: - Active lobby presence
 
-    /// Fetches and merges activeInviteCode into the friends list (one-shot, call on OnlineLobbyView appear).
+    /// Fetches and merges activeInviteCode + lastActive into the friends list.
     func refreshActiveLobbyIds() {
         let uids = friends.map(\.id)
         guard !uids.isEmpty else { return }
         Task {
-            let map = await service.fetchActiveLobbyIds(friendUIDs: uids)
+            let map = await service.fetchPresence(friendUIDs: uids)
             for i in friends.indices {
-                friends[i].activeInviteCode = map[friends[i].id]
+                let presence = map[friends[i].id]
+                friends[i].activeInviteCode = presence?.activeInviteCode
+                friends[i].lastActive = presence?.lastActive
             }
         }
     }

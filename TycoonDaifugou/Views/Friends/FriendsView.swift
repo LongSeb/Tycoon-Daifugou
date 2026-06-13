@@ -24,9 +24,11 @@ struct FriendsView: View {
             .navigationTitle("Friends")
             .navigationBarTitleDisplayMode(.large)
             .preferredColorScheme(.dark)
+            .onAppear { vm.refreshActiveLobbyIds() }
             .onReceive(refreshTimer) { _ in
                 now = Date()
                 vm.sweepExpiredInvites()
+                vm.refreshActiveLobbyIds()
             }
             .sheet(isPresented: $showingAddFriend) {
                 AddFriendView()
@@ -248,6 +250,12 @@ struct FriendsView: View {
                             .frame(width: 10, height: 10)
                             .overlay(Circle().strokeBorder(Color.tycoonBlack, lineWidth: 1.5))
                             .offset(x: 2, y: 2)
+                    } else if friend.isRecentlyOnline {
+                        Circle()
+                            .fill(Color.white.opacity(0.55))
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().strokeBorder(Color.tycoonBlack, lineWidth: 1.5))
+                            .offset(x: 2, y: 2)
                     }
                 }
 
@@ -255,9 +263,19 @@ struct FriendsView: View {
                     Text(friend.username)
                         .font(.cardTitle)
                         .foregroundStyle(Color.textPrimary)
-                    Text(friend.activeInviteCode != nil ? "In a lobby" : "Level \(friend.level)")
-                        .font(.tycoonCaption)
-                        .foregroundStyle(friend.activeInviteCode != nil ? Color.cardMint.opacity(0.8) : Color.textTertiary)
+                    Group {
+                        if friend.activeInviteCode != nil {
+                            Text("In a lobby")
+                                .foregroundStyle(Color.cardMint.opacity(0.8))
+                        } else if friend.isRecentlyOnline {
+                            Text("Online")
+                                .foregroundStyle(Color.white.opacity(0.55))
+                        } else {
+                            Text("Level \(friend.level)")
+                                .foregroundStyle(Color.textTertiary)
+                        }
+                    }
+                    .font(.tycoonCaption)
                 }
 
                 Spacer()

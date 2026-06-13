@@ -10,6 +10,7 @@ struct RootView: View {
     @State private var showingFriends = false
     @State private var dismissedBannerIDs: Set<String> = []
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(SyncManager.self) private var syncManager
     @Environment(AuthService.self) private var authService
 
@@ -70,6 +71,11 @@ struct RootView: View {
             if let uid = authService.currentUser?.uid, let store = coordinator.store {
                 let profile = store.profile
                 friendsVM.start(uid: uid, username: profile.username, emoji: profile.emoji, level: profile.currentLevel)
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await syncManager.touchLastActive() }
             }
         }
         .sheet(isPresented: $showingFriends) {

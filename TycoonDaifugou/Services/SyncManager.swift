@@ -41,6 +41,11 @@ final class SyncManager {
 
     // MARK: - Entry points
 
+    func touchLastActive() async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+        await firestore.touchLastActive(uid: uid)
+    }
+
     /// Called on app launch (or whenever auth flips to authenticated).
     /// Pulls the cloud profile + games, inserts cloud-only games locally,
     /// and pushes any local-only games up.

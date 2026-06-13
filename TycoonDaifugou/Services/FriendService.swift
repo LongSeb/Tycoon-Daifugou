@@ -185,19 +185,25 @@ final class FriendService {
 
     // MARK: - Active lobby presence
 
-    /// Fetches the activeInviteCode for a batch of friend UIDs (up to 30 per batch).
-    func fetchActiveLobbyIds(friendUIDs: [String]) async -> [String: String] {
+    struct FriendPresenceData: Sendable {
+        var activeInviteCode: String?
+        var lastActive: Date?
+    }
+
+    /// Fetches activeInviteCode and lastActive for a batch of friend UIDs (up to 30 per batch).
+    func fetchPresence(friendUIDs: [String]) async -> [String: FriendPresenceData] {
         guard !friendUIDs.isEmpty else { return [:] }
         let chunks = friendUIDs.chunked(into: 30)
-        var result: [String: String] = [:]
+        var result: [String: FriendPresenceData] = [:]
         for chunk in chunks {
             let docs = try? await db.collection("players")
                 .whereField(FieldPath.documentID(), in: chunk)
                 .getDocuments()
             for doc in docs?.documents ?? [] {
-                if let lobbyId = doc.data()["activeInviteCode"] as? String {
-                    result[doc.documentID] = lobbyId
-                }
+                let d = doc.data()
+                let code = d["activeInviteCode"] as? String
+                let lastActive = (d["lastActive"] as? Timestamp)?.dateValue()
+                result[doc.documentID] = FriendPresenceData(activeInviteCode: code, lastActive: lastActive)
             }
         }
         return result

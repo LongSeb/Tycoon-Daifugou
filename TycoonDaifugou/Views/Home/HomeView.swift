@@ -7,6 +7,7 @@ struct HomeViewState {
     let lastGame: LastGameData?
     let recentGames: [RecentGameRowData]
     var isExpertUnlocked: Bool = false
+    var hardModeWins: Int = 0
 
     static let empty = HomeViewState(totalGamesWon: 0, lastGame: nil, recentGames: [])
 }
@@ -181,6 +182,7 @@ struct HomeView: View {
             DifficultyPickerSheet(
                 isPresented: $showDifficultyPicker,
                 isExpertUnlocked: state.isExpertUnlocked,
+                hardModeWins: state.hardModeWins,
                 onSelect: { _ in onPlayTapped() }
             )
         }

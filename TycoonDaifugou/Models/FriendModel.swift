@@ -9,6 +9,13 @@ struct Friend: Identifiable, Codable, Sendable {
 
     // Populated on-demand: set when friend is hosting/in a private room with a shareable code
     var activeInviteCode: String?
+    // Populated on-demand: last time the friend's device touched Firestore (app foreground / game sync)
+    var lastActive: Date?
+
+    var isRecentlyOnline: Bool {
+        guard let lastActive else { return false }
+        return Date().timeIntervalSince(lastActive) < 10 * 60
+    }
 }
 
 struct LobbyInvite: Identifiable, Codable, Sendable {
