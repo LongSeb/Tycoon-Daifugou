@@ -271,7 +271,8 @@ struct RootView: View {
             if let mpController = coordinator.multiplayerGameController {
                 MultiplayerGameView(
                     controller: mpController,
-                    onLeave: { coordinator.returnToOnlineMenu() }
+                    onLeave: { coordinator.returnToOnlineMenu() },
+                    gameboard: coordinator.store?.profile.equippedGameboard
                 )
                 .environment(friendsVM)
                 .toolbar(.hidden, for: .navigationBar)
