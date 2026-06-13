@@ -4,6 +4,7 @@ import TycoonDaifugouKit
 struct MultiplayerGameView: View {
     @Bindable var controller: MultiplayerGameController
     let onLeave: () -> Void
+    var gameboard: Gameboard? = nil
 
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var selectedPlayerPill: PlayerPillData? = nil
@@ -34,7 +35,11 @@ struct MultiplayerGameView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color.tycoonBlack.ignoresSafeArea()
+            if let gameboard {
+                gameboard.gradient.ignoresSafeArea()
+            } else {
+                Color.tycoonBlack.ignoresSafeArea()
+            }
 
             if let state = controller.state {
                 VStack(alignment: .leading, spacing: 0) {
