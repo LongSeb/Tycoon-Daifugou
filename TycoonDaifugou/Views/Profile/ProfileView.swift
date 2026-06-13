@@ -73,6 +73,8 @@ struct ProfileView: View {
                 onTitleSelect: { store?.updateEquippedTitle($0) },
                 onGameboardSelect: { store?.updateEquippedGameboard($0) }
             )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.height(320)])
+            .presentationDragIndicator(.hidden)
         }
         .alert("Sign in to customize", isPresented: $showingGuestPrompt) {
             Button("Sign in") { showingSignIn = true }

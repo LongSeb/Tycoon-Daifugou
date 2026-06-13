@@ -83,7 +83,6 @@ final class LobbyViewModel {
                 guard !Task.isCancelled else { return }
                 phase = .inLobby(lobbyId: id, inviteCode: code)
                 service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
-                startAutoFillTimer(lobbyId: id)
                 if let uid = myUID { service.setActiveLobby(uid: uid, inviteCode: code) }
             } catch is CancellationError {
             } catch {
@@ -101,7 +100,6 @@ final class LobbyViewModel {
         } onSuccess: { id in
             self.phase = .inLobby(lobbyId: id, inviteCode: nil)
             self.service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
-            self.startAutoFillTimer(lobbyId: id)
             // Share the invite code so friends can also join
             if let uid = self.myUID { self.service.setActiveLobby(uid: uid, inviteCode: code) }
         }

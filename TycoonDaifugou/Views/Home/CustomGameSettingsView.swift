@@ -6,6 +6,8 @@ struct CustomGameSettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @AppStorage(AppSettings.Key.ruleSetJSON) private var ruleSetJSON: String = AppSettings.encode(AppSettings.defaultRuleSet)
     @AppStorage(AppSettings.Key.opponentCount) private var opponentCount: Int = AppSettings.defaultOpponentCount
     @AppStorage(AppSettings.Key.roundsPerGame) private var roundsPerGame: Int = AppSettings.defaultRoundsPerGame
@@ -29,6 +31,8 @@ struct CustomGameSettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .presentationDetents(isIPad ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             ruleSet = decodedRuleSet()
             opponentCount = max(

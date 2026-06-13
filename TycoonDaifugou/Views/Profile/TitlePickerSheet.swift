@@ -3,6 +3,8 @@ import SwiftUI
 struct TitlePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     let titles: [String]
     let lockedTitles: [String]
     let currentTitle: String
@@ -22,7 +24,7 @@ struct TitlePickerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(isIPad ? [.large] : [.medium, .large])
         .presentationDragIndicator(.hidden)
     }
 

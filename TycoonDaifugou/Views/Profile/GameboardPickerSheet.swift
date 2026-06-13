@@ -19,6 +19,8 @@ struct GameboardPickerSheet: View {
         }
     }
 
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     var body: some View {
         ZStack {
             Color.tycoonBlack.ignoresSafeArea()
@@ -44,7 +46,7 @@ struct GameboardPickerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(isIPad ? [.large] : [.medium, .large])
         .presentationDragIndicator(.hidden)
     }
 

@@ -15,6 +15,8 @@ struct DifficultyPickerSheet: View {
 
     @AppStorage(AppSettings.Key.difficulty) private var difficultyRaw: String = AppSettings.defaultDifficulty.rawValue
 
+    private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     var body: some View {
         ZStack {
             Color.tycoonBlack.ignoresSafeArea()
@@ -26,7 +28,7 @@ struct DifficultyPickerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium])
+        .presentationDetents(isIPad ? [.large] : [.medium])
         .presentationDragIndicator(.visible)
     }
 
