@@ -6,47 +6,185 @@ on:
   push:
     branches: [main]
 
+# A new push to a PR cancels that PR's older run. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  # Decides which jobs a PR needs. A job skipped with `if:` still counts as passed
+  # for required checks, which a workflow-level `paths:` filter would leave pending.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.filter.outputs.engine }}
+      backend: ${{ steps.filter.outputs.backend }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - id: filter
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          engine=true backend=true app=true
+          # Everything runs on main, and whenever the file list can't be trusted
+          # (the API stops at 3000 files).
+          if [[ -n "$PR" ]] \
+            && files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)') \
+            && [[ -n "$files" ]] && (( $(wc -l <<<"$files") < 3000 )); then
+            touches() { grep -qE "$1" <<<"$files"; }
+            backend_files='^(functions/|firebase\.json$|\.firebaserc$|firestore\.|database\.rules\.json$)'
+            touches '^(Packages/|\.github/workflows/)' || engine=false
+            touches "$backend_files|^\.github/workflows/" || backend=false
+            # The app job runs for anything that isn't known to be irrelevant to it.
+            grep -vE "$backend_files|^(docs|tools)/|^[^/]+\.md$|^\.github/[^/]+\.md$" <<<"$files" | grep -q . || app=false
+          fi
+          printf 'engine=%s\nbackend=%s\napp=%s\n' "$engine" "$backend" "$app" | tee -a "$GITHUB_OUTPUT"
+
   engine-tests:
     name: Engine tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: swift:6.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # SwiftLint and its dependencies. The git clones in .build/repositories (1 GB)
+      # are left out on purpose: SwiftPM doesn't need them once these are in place.
+      - name: Cache packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            Packages/TycoonDaifugouKit/Package.resolved
+            Packages/TycoonDaifugouKit/.build/artifacts
+            Packages/TycoonDaifugouKit/.build/checkouts
+            Packages/TycoonDaifugouKit/.build/workspace-state.json
+          key: engine-swift6.0-${{ hashFiles('Packages/TycoonDaifugouKit/Package.swift') }}
       - name: Build
-        run: swift build --package-path Packages/TycoonDaifugouKit
+        run: swift build --build-tests --package-path Packages/TycoonDaifugouKit
       - name: Test
-        run: swift test --package-path Packages/TycoonDaifugouKit
+        run: swift test --skip-build --package-path Packages/TycoonDaifugouKit
+
+  backend-tests:
+    name: Backend e2e tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: functions
+    env:
+      # firebase-tools 16 needs Java 25; 15.x is the last major that runs on Java 21.
+      FIREBASE_TOOLS: firebase-tools@15.40.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Cache node_modules, firebase-tools and the emulators
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            functions/node_modules
+            ~/.npm/_npx
+            ~/.cache/firebase/emulators
+          key: backend-node22-${{ env.FIREBASE_TOOLS }}-${{ hashFiles('functions/package-lock.json') }}
+      - name: Install
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: npm ci
+      # test:e2e compiles the TypeScript itself, so a type error fails here.
+      - name: Build and test against the emulators
+        run: npx --yes --package "$FIREBASE_TOOLS" npm run test:e2e
 
   app-build:
     name: App build + tests (macOS)
-    runs-on: macos-14
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash # turns on pipefail, so an xcodebuild failure isn't hidden by xcbeautify
+    env:
+      XCODE: "27.2"
+      DERIVED_DATA: build/DerivedData
+      PACKAGES: build/SourcePackages
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
-      - name: Cache SPM
-        uses: actions/cache@v4
+        run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      # Boots while the caches restore and the app builds, so the tests don't wait for it.
+      - name: Boot simulator
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          udid=$(xcrun simctl list devices available -j | jq -r --arg os "iOS-${sdk//./-}" \
+            'first(.devices | to_entries[] | select(.key | endswith($os)) | .value[] | select(.name == "iPhone 18 Pro") | .udid)')
+          [[ -n "$udid" ]] || { echo "::error::No iPhone 18 Pro simulator for iOS $sdk"; exit 1; }
+          xcrun simctl boot "$udid"
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          sysctl -n hw.ncpu hw.memsize
+      # Xcode's compilation cache is keyed on file contents, so unlike build products it
+      # still hits after a fresh checkout has given every file a new modification date.
+      - name: Restore packages and compilation cache
+        id: cache
+        uses: actions/cache/restore@v6
         with:
           path: |
-            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-            .build
-            Packages/TycoonDaifugouKit/.build
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved') }}
-          restore-keys: ${{ runner.os }}-spm-
+            build/SourcePackages/artifacts
+            build/SourcePackages/checkouts
+            build/SourcePackages/workspace-state.json
+            build/DerivedData/CompilationCache.noindex
+          key: app-xcode${{ env.XCODE }}-${{ hashFiles('TycoonDaifugou.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build app
         run: |
-          xcodebuild \
+          xcodebuild build-for-testing \
             -workspace TycoonDaifugou.xcworkspace \
             -scheme TycoonDaifugou \
-            -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=latest' \
+            -destination "id=$SIMULATOR" \
             -configuration Debug \
-            build-for-testing | xcpretty || exit ${PIPESTATUS[0]}
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath "$PACKAGES" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | xcbeautify --renderer github-actions
+      # Saved before the tests, so a failing test doesn't cost the next run its cache.
+      - name: Save packages and compilation cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            build/SourcePackages/artifacts
+            build/SourcePackages/checkouts
+            build/SourcePackages/workspace-state.json
+            build/DerivedData/CompilationCache.noindex
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      # OnlineMatchUITests skips itself here: it needs FIREBASE_EMULATORS=1 (see TESTING.md).
+      # Left out are two Xcode templates that assert nothing: a launch-time measurement with
+      # no baseline, and a launch screenshot repeated for every appearance and orientation.
       - name: Run app tests
         run: |
-          xcodebuild \
-            -workspace TycoonDaifugou.xcworkspace \
-            -scheme TycoonDaifugou \
-            -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=latest' \
-            test-without-building | xcpretty || exit ${PIPESTATUS[0]}
+          xcodebuild test-without-building \
+            -xctestrun "$DERIVED_DATA"/Build/Products/*.xctestrun \
+            -destination "id=$SIMULATOR" \
+            -parallel-testing-enabled NO \
+            -skip-testing:TycoonDaifugouUITests/TycoonDaifugouUITests/testLaunchPerformance \
+            -skip-testing:TycoonDaifugouUITests/TycoonDaifugouUITestsLaunchTests \
+            | xcbeautify --renderer github-actions

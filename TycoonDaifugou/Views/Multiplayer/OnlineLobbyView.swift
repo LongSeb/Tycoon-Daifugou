@@ -7,7 +7,7 @@ struct OnlineLobbyView: View {
 
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var showCodeEntry = false
-    @State private var gameStarted = false
+    @State private var startedLobbyId: String?
     @State private var showManualCodeEntry = false
 
     var body: some View {
@@ -34,14 +34,21 @@ struct OnlineLobbyView: View {
             }
         }
         .onChange(of: lobbyVM.currentLobby?.status) { oldStatus, newStatus in
-            if !gameStarted, newStatus == "in_progress", let id = lobbyVM.lobbyId {
-                gameStarted = true
+            if newStatus == "in_progress", let id = lobbyVM.lobbyId, id != startedLobbyId {
+                startedLobbyId = id
                 onGameStarted(id)
             } else if newStatus == "cancelled" || (oldStatus != nil && newStatus == nil) {
                 // Another player left, or the lobby document disappeared — reset to mode selection
-                gameStarted = false
                 lobbyVM.cleanupLocally()
             }
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { lobbyVM.seatedError != nil },
+            set: { if !$0 { lobbyVM.seatedError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(lobbyVM.seatedError ?? "")
         }
         .preferredColorScheme(.dark)
     }

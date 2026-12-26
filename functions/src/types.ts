@@ -45,6 +45,9 @@ export interface Lobby {
 
 // ---------------------------------------------------------------------------
 // Realtime Database (/games/{lobbyId})
+//
+// RTDBPlayer and RTDBGameState are the server's working copy and include every hand.
+// What is stored, and what clients may read, is StoredGame — see store.ts.
 // ---------------------------------------------------------------------------
 
 export interface RTDBPlayer {
@@ -94,7 +97,17 @@ export interface RTDBGameState {
   threeSpadeEventCount?: number;
   bankruptcyEventCount?: number;
   jokerPlayedCount?: number;
+  /** Bumped on every applied move; lets writers detect that a turn already moved on. */
+  moveCount?: number;
   updatedAt: number;
+}
+
+export type PublicPlayer = Omit<RTDBPlayer, "hand"> & { handCount: number };
+
+export interface StoredGame {
+  public: Omit<RTDBGameState, "players"> & { players: Record<string, PublicPlayer> };
+  /** `moveCount` equals public.moveCount, so clients can tell the two halves belong together. */
+  hands: Record<string, { cards?: CardString[]; moveCount: number }>;
 }
 
 // ---------------------------------------------------------------------------

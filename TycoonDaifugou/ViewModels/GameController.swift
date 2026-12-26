@@ -136,7 +136,7 @@ final class GameController {
         opponents: [PlayerID: any Opponent],
         playerEmojis: [PlayerID: String],
         maxRounds: Int = 3,
-        difficulty: Difficulty = AppSettings.defaultDifficulty,
+        difficulty: Difficulty? = nil,
         isCustomGame: Bool = false
     ) {
         self.state = GameState.newGame(players: players, ruleSet: ruleSet, seed: seed)
@@ -144,7 +144,7 @@ final class GameController {
         self.opponents = opponents
         self.maxRounds = maxRounds
         self.playerEmojis = playerEmojis
-        self.difficulty = difficulty
+        self.difficulty = difficulty ?? AppSettings.defaultDifficulty
         self.isCustomGame = isCustomGame
     }
 
@@ -158,14 +158,14 @@ final class GameController {
         opponents: [PlayerID: any Opponent],
         playerEmojis: [PlayerID: String],
         maxRounds: Int = 3,
-        difficulty: Difficulty = AppSettings.defaultDifficulty
+        difficulty: Difficulty? = nil
     ) {
         self.state = scenarioState
         self.humanPlayerID = humanPlayerID
         self.opponents = opponents
         self.maxRounds = maxRounds
         self.playerEmojis = playerEmojis
-        self.difficulty = difficulty
+        self.difficulty = difficulty ?? AppSettings.defaultDifficulty
         self.isCustomGame = false
     }
     #endif

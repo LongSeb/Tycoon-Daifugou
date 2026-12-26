@@ -1,9 +1,10 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onValueWritten } from "firebase-functions/v2/database";
 import { getFirestore } from "firebase-admin/firestore";
-import { getDatabase, ServerValue } from "firebase-admin/database";
+import { getDatabase } from "firebase-admin/database";
 import type { CardString, GameAction, Lobby, LobbyPlayer, RTDBGameState } from "./types";
-import { initializeGame, applyPass, applyPlay, cardRankStr, cardStrength, effectiveStrength } from "./game";
+import { readGame, unpack } from "./store";
+import { startGame, applyPass, applyPlay, buildDeck, cardRankStr, cardStrength, effectiveStrength } from "./game";
 
 // ---------------------------------------------------------------------------
 // Bot identity pool
@@ -86,9 +87,15 @@ export const fillWithBots = onCall(async (request) => {
     const lobby = doc.data() as Lobby;
 
     if (lobby.status !== "waiting" && lobby.status !== "full") return;
-    if (lobby.players.some((p) => p.isBot)) return;
     if (!lobby.players.find((p) => p.uid === uid)) {
       throw new HttpsError("permission-denied", "You are not in this lobby");
+    }
+
+    if (lobby.players.some((p) => p.isBot)) {
+      // An earlier attempt added the bots but may have died before starting the game.
+      // Both phases below are idempotent, so finish the job.
+      finalLobby = lobby;
+      return;
     }
 
     const slotsNeeded = lobby.maxPlayers - lobby.players.length;
@@ -104,13 +111,9 @@ export const fillWithBots = onCall(async (request) => {
 
   if (!finalLobby) return { ok: true };
 
-  // Phase 2 — write the full RTDB game state.  This must complete before
-  // clients are told the game is ready so they always see a valid state.
-  await initializeGame(lobbyId, finalLobby);
-
-  // Phase 3 — now flip Firestore to "in_progress".  By this point RTDB
-  // is already populated, so the iOS listener will find data immediately.
-  await lobbyRef.update({ status: "in_progress" });
+  // Phase 2 — deal, then flip Firestore to "in_progress" so the iOS listener
+  // finds data immediately.
+  await startGame(lobbyRef, finalLobby);
 
   return { ok: true };
 });
@@ -120,9 +123,15 @@ export const fillWithBots = onCall(async (request) => {
 // ---------------------------------------------------------------------------
 
 export const handleBotTurn = onValueWritten(
-  { ref: "/games/{lobbyId}", instance: "tycooniosgame-default-rtdb" },
+  {
+    ref: "/games/{lobbyId}",
+    instance: "tycooniosgame-default-rtdb",
+    // A bot that fails to move would strand the match. Retrying is safe: a move is only
+    // written if the game hasn't changed, and the handler stops once the game has ended.
+    retry: true,
+  },
   async (event) => {
-    const after = event.data.after.val() as RTDBGameState | null;
+    const after = unpack(event.data.after.val());
     if (!after || after.status !== "in_progress") return;
 
     const botUIDs: string[] = after.botUIDs ?? [];
@@ -130,13 +139,13 @@ export const handleBotTurn = onValueWritten(
     if (!botUIDs.includes(after.currentPlayerUid)) return;
 
     // Simulate thinking time (0.9 – 2.75 seconds)
-    const delay = 900 + Math.random() * 1850;
+    const thinkingTime = 900 + Math.random() * 1850;
+    const delay = process.env.FUNCTIONS_EMULATOR === "true" ? 25 : thinkingTime;
     await new Promise((r) => setTimeout(r, delay));
 
     // Re-read state — bail if the turn has already moved on
     const gameRef = getDatabase().ref(`/games/${event.params.lobbyId}`);
-    const snap = await gameRef.once("value");
-    const state = snap.val() as RTDBGameState | null;
+    const state = await readGame(gameRef);
 
     if (!state || state.status !== "in_progress") return;
     if (state.currentPlayerUid !== after.currentPlayerUid) return;
@@ -147,10 +156,16 @@ export const handleBotTurn = onValueWritten(
 
     const action = chooseBotAction(botHand, state, botUID);
 
-    if (action.type === "pass") {
-      await applyPass(gameRef, state);
-    } else {
-      await applyPlay(gameRef, state, botUID, action.cards);
+    try {
+      if (action.type === "pass") {
+        await applyPass(gameRef, state);
+      } else {
+        await applyPlay(gameRef, state, botUID, action.cards);
+      }
+    } catch (error) {
+      // Triggers are delivered at least once; a duplicate loses the race and has nothing to do.
+      if (error instanceof HttpsError && error.code === "aborted") return;
+      throw error;
     }
   }
 );
@@ -341,32 +356,29 @@ function feat_cardValueSpent(cards: CardString[], isRevolution: boolean): number
 }
 
 /**
- * Effective rank: how dominant is this card among cards still held by opponents?
+ * Effective rank: how dominant is this card among the cards the bot can't see?
  * On lead, returns 0 (no trick to win — spending strong cards is irrelevant).
- * The Cloud Function has full RTDB visibility, so we compare directly against
- * opponents' actual hands rather than estimating from the played pile.
+ * Compares against the deck minus the bot's hand and the cards on the table, never
+ * against opponents' real hands: bots play by the same information as people.
  */
 function feat_effectiveRank(
   cards: CardString[],
   hand: CardString[],
   state: RTDBGameState,
-  botUID: string,
   isRevolution: boolean
 ): number {
   if (cards.length === 0) return 0.0;
   if ((state.currentTrick ?? []).length === 0) return 0.0;
 
-  const opponentCards: CardString[] = [];
-  for (const [uid, pd] of Object.entries(state.players)) {
-    if (uid !== botUID) opponentCards.push(...((pd as { hand?: CardString[] }).hand ?? []));
-  }
-  if (opponentCards.length === 0) return feat_cardValueSpent(cards, isRevolution);
+  const seen = new Set([...hand, ...(state.currentTrick ?? []).flat()]);
+  const unseen = buildDeck((state.settings?.jokerCount ?? 2) as 0 | 1 | 2).filter((c) => !seen.has(c));
+  if (unseen.length === 0) return feat_cardValueSpent(cards, isRevolution);
 
   let sum = 0.0;
   for (const card of cards) {
     if (card.startsWith("JKR")) { sum += 1.0; continue; }
     const myStr = normStr(card, isRevolution);
-    sum += opponentCards.filter((c) => normStr(c, isRevolution) <= myStr).length / opponentCards.length;
+    sum += unseen.filter((c) => normStr(c, isRevolution) <= myStr).length / unseen.length;
   }
   return sum / cards.length;
 }
@@ -394,7 +406,6 @@ function scoreCandidate(
   cards: CardString[],
   hand: CardString[],
   state: RTDBGameState,
-  botUID: string,
   w: BotWeights,
   isRevolution: boolean,
   settings: Record<string, unknown>
@@ -404,7 +415,7 @@ function scoreCandidate(
     w.winLikelihood * feat_winLikelihood(cards, state, isRevolution) +
     w.comboIntegrity * feat_comboIntegrity(cards, hand) +
     w.cardValueSpent * feat_cardValueSpent(cards, isRevolution) +
-    w.effectiveRank  * feat_effectiveRank(cards, hand, state, botUID, isRevolution) +
+    w.effectiveRank  * feat_effectiveRank(cards, hand, state, isRevolution) +
     w.eightStopValue * feat_eightStop(cards, hand, state, settings) +
     w.jokerHoarding  * feat_jokerHoarding(cards)
   );
@@ -434,9 +445,10 @@ function chooseBotAction(hand: CardString[], state: RTDBGameState, botUID: strin
 
   // Score each candidate; pass score = passBias (baseline)
   let best: CardString[] | null = null;
-  let bestScore = weights.passBias;
+  // The leader can't pass, so any legal lead beats the pass baseline.
+  let bestScore = isLead ? -Infinity : weights.passBias;
   for (const cards of candidates) {
-    const s = scoreCandidate(cards, hand, state, botUID, weights, isRevolution, settings);
+    const s = scoreCandidate(cards, hand, state, weights, isRevolution, settings);
     if (s > bestScore) { bestScore = s; best = cards; }
   }
 

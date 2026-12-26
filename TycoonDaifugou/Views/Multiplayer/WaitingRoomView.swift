@@ -104,7 +104,7 @@ struct WaitingRoomView: View {
                 }
 
                 // Empty slots
-                ForEach(players.count..<maxPlayers, id: \.self) { _ in
+                ForEach(players.count..<max(players.count, maxPlayers), id: \.self) { _ in
                     emptySlotRow
                 }
             }
@@ -341,6 +341,8 @@ struct WaitingRoomView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
                 .buttonStyle(.plain)
+                .disabled(lobbyVM.isSubmittingReady)
+                .opacity(lobbyVM.isSubmittingReady ? 0.5 : 1)
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")

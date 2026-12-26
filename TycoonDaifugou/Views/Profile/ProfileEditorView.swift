@@ -66,6 +66,7 @@ struct EmojiTextField: UIViewRepresentable {
 private enum UsernameCheckStatus { case idle, checking, available, taken, inappropriate }
 
 struct ProfileEditorView: View {
+    let title: String
     let onSave: (String, String) async throws -> Bool
     let currentLevel: Int
     let unlockedBorders: [ProfileBorder]
@@ -91,6 +92,7 @@ struct ProfileEditorView: View {
     private let borderUnlockLevel = 7
 
     init(
+        title: String = "Edit Profile",
         initialEmoji: String,
         initialUsername: String,
         currentLevel: Int = 1,
@@ -101,6 +103,7 @@ struct ProfileEditorView: View {
         checkAvailability: ((String) async -> Bool)? = nil,
         onSave: @escaping (String, String) async throws -> Bool
     ) {
+        self.title = title
         self.onSave = onSave
         self.currentLevel = currentLevel
         self.unlockedBorders = unlockedBorders
@@ -132,9 +135,11 @@ struct ProfileEditorView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("Edit Profile")
+                Text(title)
                     .font(.drawerTitle)
                     .foregroundStyle(Color.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }

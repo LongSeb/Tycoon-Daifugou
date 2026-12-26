@@ -19,11 +19,31 @@ service cloud.firestore {
         allow read, write: if request.auth.uid == uid;
       }
 
-      // Friends subcollection — bilateral accept means either party may write
-      // (user A writes their own entry; the accept call also writes user B's entry).
+      // Friends subcollection. Accepting a request writes both sides in one batch: the
+      // accepter's own entry, and their entry in the sender's list. The second one is
+      // only allowed while consuming a request the list's owner really sent; `requestId`
+      // names it.
       match /friends/{friendUid} {
+        function acceptsRequest() {
+          let path = /databases/$(database)/documents/friendRequests/$(request.resource.data.requestId);
+          let before = get(path).data;
+          return before.fromUid == uid
+              && before.toUid == friendUid
+              && before.status == "pending"
+              && getAfter(path).data.status == "accepted";
+        }
+        // Friends keep their own name, avatar and level current in each other's lists.
+        function onlyRefreshesProfile() {
+          return request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["username", "emoji", "level"]);
+        }
         allow read: if request.auth.uid == uid;
-        allow write, delete: if request.auth.uid == uid || request.auth.uid == friendUid;
+        allow create: if request.auth.uid == uid
+                      || (request.auth.uid == friendUid && acceptsRequest());
+        allow update: if request.auth.uid == uid
+                      || (request.auth.uid == friendUid
+                          && (onlyRefreshesProfile() || acceptsRequest()));
+        allow delete: if request.auth.uid == uid || request.auth.uid == friendUid;
       }
 
       // Lobby invites — any authenticated user can create (to send an invite);
@@ -37,18 +57,30 @@ service cloud.firestore {
 
     match /usernames/{username} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      // A name can be claimed if free, and only its owner can touch it afterwards.
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid;
+      allow update: if request.auth != null
+                    && resource.data.uid == request.auth.uid
+                    && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null
+                    && resource.data.uid == request.auth.uid;
     }
 
     match /friendRequests/{requestId} {
       // Only the sender can create a request, and fromUid must match their uid.
       allow create: if request.auth != null
-                    && request.resource.data.fromUid == request.auth.uid;
+                    && request.resource.data.fromUid == request.auth.uid
+                    && request.resource.data.status == "pending";
       // Both parties can read the request.
       allow read: if request.auth.uid == resource.data.fromUid
                || request.auth.uid == resource.data.toUid;
-      // Only the recipient can accept or decline (status update).
-      allow update: if request.auth.uid == resource.data.toUid;
+      // Only the recipient can accept or decline, once, and nothing else may change:
+      // friendships are granted on the strength of this document.
+      allow update: if request.auth.uid == resource.data.toUid
+                    && resource.data.status == "pending"
+                    && request.resource.data.status in ["accepted", "declined"]
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"]);
       // Either party can delete (cancel / clean up).
       allow delete: if request.auth.uid == resource.data.fromUid
                  || request.auth.uid == resource.data.toUid;

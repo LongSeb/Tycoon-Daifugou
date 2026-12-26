@@ -60,11 +60,20 @@ final class FriendsViewModel {
         }
     }
 
+    /// Keeps outgoing requests and invites signed with the current profile.
+    func updateIdentity(username: String, emoji: String, level: Int) {
+        guard myUid != nil else { return }
+        myUsername = username
+        myEmoji = emoji
+        myLevel = level
+    }
+
     func stop() {
         stopListeners()
         myUid = nil
         friends = []
         incomingRequests = []
+        pendingLobbyInvites = []
     }
 
     private func stopListeners() {

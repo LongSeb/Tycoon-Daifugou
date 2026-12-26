@@ -82,6 +82,36 @@ final class GameRecordStore {
         records = Self.fetchAllRecords(context: context)
     }
 
+    /// Clears out the previous account's data when a different account signs in.
+    /// `syncedIDs` are the games already stored in that account's cloud; anything
+    /// else was played as a guest afterwards and stays, to be claimed by the new account.
+    func removePreviousAccountData(syncedIDs: Set<UUID>) {
+        for record in records where syncedIDs.contains(record.id) {
+            context.delete(record)
+        }
+        context.delete(profile)
+        try? context.save()
+        profile = Self.fetchOrCreateProfile(context: context)
+        records = Self.fetchAllRecords(context: context)
+
+        // Whatever is left was earned as a guest; carry its progress into the new profile.
+        for record in records {
+            profile.totalXP += record.xpEarned
+            profile.gamesPlayedCount += 1
+            if isWin(record) { profile.gamesWonCount += 1 }
+            profile.totalRoundsPlayed += record.roundsPlayed
+            profile.totalDuration += record.duration
+            profile.revolutionsTriggered += record.revolutionCount
+            profile.eightStopsTotal += record.eightStopCount
+            profile.threeSpadesTotal += record.threeSpadeCount
+            profile.jokersPlayed += record.jokerPlayCount
+        }
+        profile.totalXP = min(profile.totalXP, LevelCalculator.prestigeThresholdXP)
+        profile.currentLevel = LevelCalculator.level(forTotalXP: profile.totalXP)
+        profile.highestLevelEver = profile.currentLevel
+        try? context.save()
+    }
+
     // MARK: - Sync ingestion
 
     var localRecordIDs: Set<UUID> { Set(records.map(\.id)) }
@@ -342,7 +372,7 @@ final class GameRecordStore {
             ruleSetUsed: Data(),
             revolutionCount: endStats.revolutionCount,
             eightStopCount: endStats.eightStopCount,
-            jokerPlayCount: 0,
+            jokerPlayCount: endStats.jokerCount,
             threeSpadeCount: endStats.threeSpadeCount,
             opponents: opponentRecords,
             roundPointsTotal: endStats.myFinalPoints,
@@ -396,6 +426,7 @@ final class GameRecordStore {
         profile.revolutionsTriggered += endStats.revolutionCount
         profile.eightStopsTotal += endStats.eightStopCount
         profile.threeSpadesTotal += endStats.threeSpadeCount
+        profile.jokersPlayed += endStats.jokerCount
         profile.gamesPlayedCount += 1
         profile.totalRoundsPlayed += endStats.roundsPlayed
         profile.totalDuration += endStats.duration

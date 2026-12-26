@@ -29,6 +29,8 @@ final class SyncManager {
 
     private let firestore: FirestoreService
     private weak var store: GameRecordStore?
+    /// The account whose cloud profile has been merged into this device since launch.
+    private var syncedUID: String?
 
     init(store: GameRecordStore? = nil) {
         self.firestore = FirestoreService()
@@ -37,6 +39,20 @@ final class SyncManager {
 
     func attach(store: GameRecordStore) {
         self.store = store
+    }
+
+    /// Forget which account the local data belonged to. Call after deleting the account,
+    /// so whatever is played next isn't mistaken for the deleted account's data.
+    static func forgetSyncedAccount() {
+        SyncedAccount.clear()
+    }
+
+    /// Pushing the profile replaces the cloud copy, so it has to wait until the local
+    /// profile is known to be this account's and not a blank or somebody else's.
+    private func canPushProfile(uid: String, profile: PlayerProfile) -> Bool {
+        if syncedUID == uid { return true }
+        let owner = SyncedAccount.load()?.uid ?? uid
+        return owner == uid && profile.username != "TycoonPlayer"
     }
 
     // MARK: - Entry points
@@ -58,6 +74,14 @@ final class SyncManager {
             // 1. Pull cloud player + games.
             let cloudPlayer = try await firestore.fetchPlayer(uid: uid)
             let cloudGames = try await firestore.fetchGames(uid: uid)
+
+            // This device last held a different account's data. That is already safe in
+            // that account's cloud, so clear it rather than upload it to this one. Only
+            // now that the fetch has succeeded: a failed sync must leave everything as is.
+            if let previous = SyncedAccount.load(), previous.uid != uid {
+                store.removePreviousAccountData(syncedIDs: previous.gameIDs)
+                SyncedAccount.clear()
+            }
 
             // 2. Apply cloud player to local profile if cloud has data;
             //    otherwise treat the local profile as the source of truth.
@@ -100,9 +124,11 @@ final class SyncManager {
             // uniqueness checks work for accounts that existed before this system was added.
             let currentUsername = store.profile.username
             if !currentUsername.isEmpty && currentUsername.lowercased() != "tycoonplayer" {
-                try? await firestore.claimUsername(currentUsername, uid: uid)
+                _ = try? await firestore.claimUsername(currentUsername, uid: uid)
             }
 
+            SyncedAccount(uid: uid, gameIDs: store.localRecordIDs).save()
+            syncedUID = uid
             state = .synced(Date())
         } catch {
             state = .failed(error.localizedDescription)
@@ -116,24 +142,19 @@ final class SyncManager {
         guard let uid = Auth.auth().currentUser?.uid else { return }
         guard let store else { return }
         let gameSnap = Self.makeGameSnapshot(from: record)
-        let playerSnap = makePlayerSnapshot(from: store.profile)
+        let playerSnap = canPushProfile(uid: uid, profile: store.profile)
+            ? makePlayerSnapshot(from: store.profile) : nil
         Task { [firestore] in
             do {
                 try await firestore.writeGame(uid: uid, snapshot: gameSnap)
-                try await firestore.writePlayer(uid: uid, snapshot: playerSnap)
+                SyncedAccount.recordGame(gameSnap.id, for: uid)
+                if let playerSnap {
+                    try await firestore.writePlayer(uid: uid, snapshot: playerSnap)
+                }
             } catch {
                 // Persistence layer queues the write; nothing useful to do here.
             }
         }
-    }
-
-    /// Wipes the signed-in user's Firestore footprint. Call BEFORE
-    /// `AuthService.deleteAccount()` so the writes still pass security rules
-    /// (rules require `request.auth.uid == uid`). Throws on partial failure so
-    /// callers can decide whether to proceed with the auth deletion.
-    func deleteCloudData() async throws {
-        guard let uid = Auth.auth().currentUser?.uid else { return }
-        try await firestore.deletePlayerData(uid: uid)
     }
 
     /// Called when the user mutates profile-shaped state outside of game completion
@@ -141,7 +162,7 @@ final class SyncManager {
     /// semantics as `didSaveGameLocally`.
     func pushProfile() {
         guard let uid = Auth.auth().currentUser?.uid else { return }
-        guard let store else { return }
+        guard let store, canPushProfile(uid: uid, profile: store.profile) else { return }
         let playerSnap = makePlayerSnapshot(from: store.profile)
         let username = store.profile.username
         let emoji = store.profile.emoji
@@ -292,5 +313,34 @@ final class SyncManager {
             foilEffectsEnabled: defaults.object(forKey: AppSettings.Key.foilEffectsEnabled) as? Bool ?? true,
             difficulty: AppSettings.loadDifficulty().rawValue
         )
+    }
+}
+
+/// Remembers which account the local data belongs to, and which games that account
+/// already has in the cloud, so switching accounts never mixes their histories.
+private struct SyncedAccount: Codable {
+    private static let key = "sync.lastAccount"
+
+    let uid: String
+    var gameIDs: Set<UUID>
+
+    static func load() -> SyncedAccount? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(SyncedAccount.self, from: data)
+    }
+
+    static func recordGame(_ id: UUID, for uid: String) {
+        guard var account = load(), account.uid == uid else { return }
+        account.gameIDs.insert(id)
+        account.save()
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        UserDefaults.standard.set(data, forKey: Self.key)
     }
 }

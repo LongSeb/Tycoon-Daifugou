@@ -68,7 +68,7 @@ See `EngineInvariantTests.swift` for templates.
 ## Tier 4 — App-layer integration tests (`TycoonDaifugouTests`)
 
 **Where:** `TycoonDaifugouTests/` in the Xcode project (not in the package)
-**Run with:** `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 15 Pro'`
+**Run with:** `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 18 Pro'`
 **Framework:** Swift Testing
 **Runtime budget:** under 30 seconds
 
@@ -89,7 +89,7 @@ These test the glue between the engine and the app: `GameController`, SwiftData 
 ## Tier 5 — UI tests (`TycoonDaifugouUITests`, optional for MVP)
 
 **Where:** `TycoonDaifugouUITests/` in the Xcode project
-**Run with:** `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 15 Pro'`
+**Run with:** `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 18 Pro'`
 **Framework:** XCUITest
 **Runtime budget:** under 5 minutes
 
@@ -123,10 +123,37 @@ swift test --package-path Packages/TycoonDaifugouKit
 xcodebuild test \
   -workspace TycoonDaifugou.xcworkspace \
   -scheme TycoonDaifugou \
-  -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=latest'
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=latest'
 ```
 
 **CI (GitHub Actions) runs all of the above on every PR.**
+
+### Online play (Firebase emulators)
+
+Both suites below run against local emulators, never the live project. They need Node 22, Java 21 and the Firebase CLI (`firebase-tools` 15.x; version 16 needs Java 25).
+
+**Backend e2e** (`functions/test/e2e.mjs`) starts the emulators itself, so stop any that are already running. CI runs it on every PR.
+```bash
+cd functions
+npm ci
+npm run build
+npm run test:e2e
+```
+
+**Online UI test** (`TycoonDaifugouUITests/OnlineMatchUITests.swift`) plays a whole match in the simulator. It skips itself unless `FIREBASE_EMULATORS=1` reaches the test runner, so CI skips it.
+```bash
+# Terminal 1, from the repo root (build the functions first: npm --prefix functions run build)
+firebase emulators:start --only auth,functions,firestore,database
+
+# Terminal 2
+TEST_RUNNER_FIREBASE_EMULATORS=1 xcodebuild test \
+  -workspace TycoonDaifugou.xcworkspace \
+  -scheme TycoonDaifugou \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=latest' \
+  -only-testing:TycoonDaifugouUITests/OnlineMatchUITests
+```
+
+To play against the emulators by hand, launch a Debug build with `-useFirebaseEmulators YES` (see `TycoonDaifugou/Utilities/FirebaseEmulators.swift`).
 
 ---
 

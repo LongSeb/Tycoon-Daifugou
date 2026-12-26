@@ -3,8 +3,8 @@ import TycoonDaifugouKit
 
 extension Card {
     var displayValue: String {
-        if isJoker { return "JKR" }
-        switch rank! {
+        guard let rank else { return "JKR" }
+        switch rank {
         case .three: return "3"
         case .four:  return "4"
         case .five:  return "5"
@@ -29,6 +29,25 @@ extension Card {
         case .hearts:   return "♥"
         case .spades:   return "♠"
         }
+    }
+
+    /// What VoiceOver reads for the card.
+    var spokenName: String {
+        guard let suit else { return "Joker" }
+        let rankName = switch displayValue {
+        case "J": "Jack"
+        case "Q": "Queen"
+        case "K": "King"
+        case "A": "Ace"
+        default: displayValue
+        }
+        let suitName = switch suit {
+        case .clubs: "Clubs"
+        case .diamonds: "Diamonds"
+        case .hearts: "Hearts"
+        case .spades: "Spades"
+        }
+        return "\(rankName) of \(suitName)"
     }
 
     var suitColor: Color {

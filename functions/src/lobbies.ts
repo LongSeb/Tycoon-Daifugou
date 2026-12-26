@@ -2,7 +2,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { Lobby, LobbyPlayer } from "./types";
-import { initializeGame } from "./game";
+import { startGame } from "./game";
 
 // ---------------------------------------------------------------------------
 // createLobby — host a private match and receive an invite code
@@ -12,14 +12,9 @@ export const createLobby = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
-  const playerDoc = await getFirestore().collection("players").doc(uid).get();
-  const pd = playerDoc.data();
-  const displayName = (request.data.displayName as string | undefined) ?? (pd?.username as string | undefined) ?? "Player";
-  const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
-  const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
-  const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
-  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
+  const me = await loadLobbyPlayer(uid, request.data);
   const inviteCode = generateCode();
 
   const lobby: Lobby = {
@@ -27,8 +22,8 @@ export const createLobby = onCall(async (request) => {
     matchType: "private",
     inviteCode,
     hostUid: uid,
-    players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }],
-    maxPlayers: request.data.maxPlayers ?? 2,
+    players: [me],
+    maxPlayers: parseMaxPlayers(request.data.maxPlayers),
     createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
     settings: request.data.settings ?? {},
   };
@@ -46,14 +41,9 @@ export const joinWithCode = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
-  const playerDoc = await getFirestore().collection("players").doc(uid).get();
-  const pd = playerDoc.data();
-  const displayName = (request.data.displayName as string | undefined) ?? (pd?.username as string | undefined) ?? "Player";
-  const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
-  const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
-  const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
-  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
+  const me = await loadLobbyPlayer(uid, request.data);
   const { inviteCode } = request.data as { inviteCode: string };
 
   if (!inviteCode || typeof inviteCode !== "string") {
@@ -62,7 +52,7 @@ export const joinWithCode = onCall(async (request) => {
 
   const snap = await getFirestore()
     .collection("lobbies")
-    .where("inviteCode", "==", inviteCode.toUpperCase())
+    .where("inviteCode", "==", inviteCode.trim().toUpperCase())
     .where("status", "==", "waiting")
     .limit(1)
     .get();
@@ -72,17 +62,9 @@ export const joinWithCode = onCall(async (request) => {
   }
 
   const lobbyRef = snap.docs[0].ref;
-  const lobby = snap.docs[0].data() as Lobby;
-
-  // Already in the lobby — idempotent
-  if (lobby.players.find((p) => p.uid === uid)) {
-    return { lobbyId: lobbyRef.id };
+  if (!(await tryJoin(lobbyRef, me))) {
+    throw new HttpsError("not-found", "Lobby is full or no longer open");
   }
-
-  const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }];
-  const isFull = updated.length >= lobby.maxPlayers;
-
-  await lobbyRef.update({ players: updated, status: isFull ? "full" : "waiting" });
   return { lobbyId: lobbyRef.id };
 });
 
@@ -94,53 +76,40 @@ export const joinQueue = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
-  const playerDoc = await getFirestore().collection("players").doc(uid).get();
-  const pd = playerDoc.data();
-  const displayName = (request.data.displayName as string | undefined) ?? (pd?.username as string | undefined) ?? "Player";
-  const emoji = (request.data.emoji as string | undefined) ?? (pd?.emoji as string | undefined) ?? "😎";
-  const title = (request.data.title as string | undefined) ?? (pd?.equippedTitleID as string | undefined) ?? "Commoner";
-  const borderID = (request.data.borderID as string | undefined) ?? (pd?.equippedBorderID as string | undefined);
-  const equippedSkinID = (request.data.equippedSkinID as string | undefined) ?? (pd?.equippedSkinID as string | undefined);
-  const maxPlayers: 2 | 3 | 4 = request.data.maxPlayers ?? 2;
+  const me = await loadLobbyPlayer(uid, request.data);
+  const maxPlayers = parseMaxPlayers(request.data.maxPlayers);
 
   const snap = await getFirestore()
     .collection("lobbies")
     .where("matchType", "==", "random")
     .where("status", "==", "waiting")
     .where("maxPlayers", "==", maxPlayers)
-    .limit(1)
+    .limit(10)
     .get();
 
-  let lobbyRef: DocumentReference;
-
-  if (!snap.empty) {
-    lobbyRef = snap.docs[0].ref;
-    const lobby = snap.docs[0].data() as Lobby;
-
-    // Already queued — idempotent
-    if (lobby.players.find((p) => p.uid === uid)) {
-      return { lobbyId: lobbyRef.id };
-    }
-
-    const updated: LobbyPlayer[] = [...lobby.players, { uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }];
-    const isFull = updated.length >= lobby.maxPlayers;
-    await lobbyRef.update({ players: updated, status: isFull ? "full" : "waiting" });
-  } else {
-    const lobby: Lobby = {
-      status: "waiting",
-      matchType: "random",
-      inviteCode: null,
-      hostUid: uid,
-      players: [{ uid, displayName, ready: false, emoji, title, ...(borderID && { borderID }), ...(equippedSkinID && { equippedSkinID }) }],
-      maxPlayers,
-      createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
-      settings: {},
-    };
-    lobbyRef = getFirestore().collection("lobbies").doc();
-    await lobbyRef.set(lobby);
+  // Prefer a lobby we're already queued in, then take the first one with a free seat.
+  const candidates = [...snap.docs].sort((a, b) => {
+    const isMine = (doc: typeof a) => (doc.data() as Lobby).players.some((p) => p.uid === uid);
+    return Number(isMine(b)) - Number(isMine(a));
+  });
+  for (const doc of candidates) {
+    if (await tryJoin(doc.ref, me)) return { lobbyId: doc.ref.id };
   }
 
+  const lobby: Lobby = {
+    status: "waiting",
+    matchType: "random",
+    inviteCode: null,
+    hostUid: uid,
+    players: [me],
+    maxPlayers,
+    createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
+    settings: {},
+  };
+  const lobbyRef = getFirestore().collection("lobbies").doc();
+  await lobbyRef.set(lobby);
   return { lobbyId: lobbyRef.id };
 });
 
@@ -164,8 +133,7 @@ export const setReady = onCall(async (request) => {
   // Use a transaction so concurrent ready-taps from two players don't race.
   // Without a transaction both reads can see the other player as ready=false,
   // neither computes allReady=true, and the game never starts.
-  let shouldInitialize = false;
-  let lobbySnapshot: Lobby | null = null;
+  let readyLobby: Lobby | null = null;
 
   await getFirestore().runTransaction(async (tx) => {
     const doc = await tx.get(lobbyRef);
@@ -194,25 +162,22 @@ export const setReady = onCall(async (request) => {
     const lobbyFull = updatedPlayers.length >= lobby.maxPlayers;
     const allReady = lobbyFull && updatedPlayers.every((p) => p.ready);
 
-    if (allReady) {
-      tx.update(lobbyRef, { players: updatedPlayers, status: "in_progress" });
-      shouldInitialize = true;
-      lobbySnapshot = { ...lobby, players: updatedPlayers };
-    } else {
-      tx.update(lobbyRef, { players: updatedPlayers });
-    }
+    tx.update(lobbyRef, { players: updatedPlayers });
+    // Assigned on every attempt: Firestore may re-run this callback on contention.
+    readyLobby = allReady ? { ...lobby, players: updatedPlayers } : null;
   });
 
-  // initializeGame writes to RTDB and must run after the Firestore transaction commits.
-  if (shouldInitialize && lobbySnapshot) {
-    await initializeGame(lobbyId, lobbySnapshot);
+  // Deal first, announce second: clients open the game as soon as they see "in_progress",
+  // so the RTDB state has to exist by then. If dealing fails the lobby stays open for a retry.
+  if (readyLobby) {
+    await startGame(lobbyRef, readyLobby);
   }
 
   return { ok: true };
 });
 
 // ---------------------------------------------------------------------------
-// leaveLobby — any player cancels the lobby for everyone
+// leaveLobby — give up a seat; the lobby closes when the last human leaves
 // ---------------------------------------------------------------------------
 export const leaveLobby = onCall(async (request) => {
   if (!request.auth) {
@@ -227,33 +192,33 @@ export const leaveLobby = onCall(async (request) => {
   }
 
   const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
-  const doc = await lobbyRef.get();
 
-  if (!doc.exists) {
-    throw new HttpsError("not-found", "Lobby not found");
-  }
+  await getFirestore().runTransaction(async (tx) => {
+    const doc = await tx.get(lobbyRef);
+    if (!doc.exists) throw new HttpsError("not-found", "Lobby not found");
 
-  const lobby = doc.data() as Lobby;
+    const lobby = doc.data() as Lobby;
+    if (!lobby.players.find((p) => p.uid === uid)) {
+      throw new HttpsError("permission-denied", "You are not in this lobby");
+    }
+    // A started (or already closed) lobby must not be reopened; leaving a live game
+    // goes through abandonGame.
+    if (lobby.status !== "waiting" && lobby.status !== "full") return;
 
-  if (!lobby.players.find((p) => p.uid === uid)) {
-    throw new HttpsError("permission-denied", "You are not in this lobby");
-  }
+    const remaining = lobby.players.filter((p) => p.uid !== uid);
+    const nextHost = remaining.find((p) => !p.isBot);
 
-  const updatedPlayers = lobby.players.filter((p) => p.uid !== uid);
-
-  if (updatedPlayers.length === 0) {
-    // Last player left — cancel the lobby
-    await lobbyRef.update({ players: [], status: "cancelled" });
-  } else {
-    // Transfer host if the host is the one leaving
-    const newHostUid =
-      lobby.hostUid === uid ? updatedPlayers[0].uid : lobby.hostUid;
-    await lobbyRef.update({
-      players: updatedPlayers,
-      status: "waiting",
-      hostUid: newHostUid,
-    });
-  }
+    if (!nextHost) {
+      // Last human left — cancel the lobby
+      tx.update(lobbyRef, { players: [], status: "cancelled" });
+    } else {
+      tx.update(lobbyRef, {
+        players: remaining,
+        status: "waiting",
+        hostUid: lobby.hostUid === uid ? nextHost.uid : lobby.hostUid,
+      });
+    }
+  });
 
   return { ok: true };
 });
@@ -261,6 +226,68 @@ export const leaveLobby = onCall(async (request) => {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// Raise when a change makes older apps unable to play. Version 2: hands became private,
+// so apps that don't send a version can't see their own cards.
+const PROTOCOL = 2;
+
+function requireCurrentApp(data: { protocol?: unknown } | null): void {
+  if (typeof data?.protocol !== "number" || data.protocol < PROTOCOL) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Please update Tycoon from the App Store to play online."
+    );
+  }
+}
+
+/** Builds the caller's lobby entry from the request, falling back to their stored profile. */
+async function loadLobbyPlayer(uid: string, data: Record<string, unknown>): Promise<LobbyPlayer> {
+  const pd = (await getFirestore().collection("players").doc(uid).get()).data();
+  const pick = (value: unknown, stored: unknown): string | undefined => {
+    const text = typeof value === "string" ? value : stored;
+    return typeof text === "string" && text.length > 0 ? text.slice(0, 40) : undefined;
+  };
+  const borderID = pick(data.borderID, pd?.equippedBorderID);
+  const equippedSkinID = pick(data.equippedSkinID, pd?.equippedSkinID);
+  return {
+    uid,
+    displayName: pick(data.displayName, pd?.username) ?? "Player",
+    ready: false,
+    emoji: pick(data.emoji, pd?.emoji) ?? "😎",
+    title: pick(data.title, pd?.equippedTitleID) ?? "Commoner",
+    ...(borderID && { borderID }),
+    ...(equippedSkinID && { equippedSkinID }),
+  };
+}
+
+function parseMaxPlayers(value: unknown): 2 | 3 | 4 {
+  const count = value ?? 2;
+  if (count !== 2 && count !== 3 && count !== 4) {
+    throw new HttpsError("invalid-argument", "maxPlayers must be 2, 3 or 4");
+  }
+  return count;
+}
+
+/**
+ * Takes a seat in an open lobby. Transactional so two simultaneous joins can't overwrite
+ * each other or overfill the lobby. Returns false if it's no longer joinable.
+ */
+async function tryJoin(ref: DocumentReference, me: LobbyPlayer): Promise<boolean> {
+  return getFirestore().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    if (!doc.exists) return false;
+    const lobby = doc.data() as Lobby;
+
+    if (lobby.status !== "waiting" && lobby.status !== "full") return false;
+    if (lobby.players.some((p) => p.uid === me.uid)) return true;
+    if (lobby.status === "full" || lobby.players.length >= lobby.maxPlayers) return false;
+
+    const players = [...lobby.players, me];
+    tx.update(ref, { players, status: players.length >= lobby.maxPlayers ? "full" : "waiting" });
+    return true;
+  });
+}
+
 // Excludes homoglyphs: 0/O, 1/I/L
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 

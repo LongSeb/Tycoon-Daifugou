@@ -1,6 +1,8 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { getDatabase, ServerValue } from "firebase-admin/database";
+import { getDatabase } from "firebase-admin/database";
+import type { Reference } from "firebase-admin/database";
+import { endGameEarly } from "./game";
 
 // Lobbies waiting/full for over 10 minutes are considered abandoned.
 // Must be well above the bot-autofill delay (1m50s–2m30s) so the sweep
@@ -41,26 +43,48 @@ export const sweepStaleGames = onSchedule("every 1 minutes", async () => {
   const cutoff = Date.now() - GAME_TIMEOUT_MS;
   const rtdb = getDatabase();
 
+  // Only live games: ordering by updatedAt here would re-download every finished game
+  // ever played, once a minute, and RTDB egress is billed.
   const snap = await rtdb
     .ref("/games")
-    .orderByChild("updatedAt")
-    .endAt(cutoff)
+    .orderByChild("public/status")
+    .equalTo("in_progress")
     .once("value");
 
-  if (!snap.exists()) return;
-
-  const updates: Record<string, unknown> = {};
+  const stale: Reference[] = [];
   snap.forEach((child) => {
-    const game = child.val();
-    if (game.status === "in_progress") {
-      const key = child.key!;
-      updates[`/games/${key}/status`] = "abandoned";
-      updates[`/games/${key}/phase`] = "abandoned";
-      updates[`/games/${key}/abandonedBy`] = "Timeout";
-      updates[`/games/${key}/updatedAt`] = ServerValue.TIMESTAMP;
-    }
+    if (child.child("public/updatedAt").val() <= cutoff) stale.push(child.ref);
   });
+  // Re-checked inside the write, in case a move arrived since the query.
+  await Promise.all(
+    stale.map((ref) => endGameEarly(ref, "Timeout", (game) => game.updatedAt <= cutoff))
+  );
+});
 
+// ---------------------------------------------------------------------------
+// purgeOldGames — delete games (and their emotes) untouched for a day
+//
+// Match state is throwaway: players' results are saved to their own profile when the
+// game ends. Games stored before hands were private have no public/updatedAt; they sort
+// first and are cleared too. Runs in small pages so a large backlog drains gradually.
+// ---------------------------------------------------------------------------
+const GAME_RETENTION_MS = 24 * 60 * 60 * 1000; // 1 day
+const PURGE_PAGE_SIZE = 200;
+
+export const purgeOldGames = onSchedule("every 60 minutes", async () => {
+  const rtdb = getDatabase();
+  const snap = await rtdb
+    .ref("/games")
+    .orderByChild("public/updatedAt")
+    .endAt(Date.now() - GAME_RETENTION_MS)
+    .limitToFirst(PURGE_PAGE_SIZE)
+    .once("value");
+
+  const updates: Record<string, null> = {};
+  snap.forEach((child) => {
+    updates[`/games/${child.key}`] = null;
+    updates[`/emotes/${child.key}`] = null;
+  });
   if (Object.keys(updates).length > 0) {
     await rtdb.ref().update(updates);
   }
