@@ -44,9 +44,41 @@ final class OnlineMatchUITests: XCTestCase {
         app.buttons["Back"].tap()
         XCTAssertTrue(app.staticTexts["LAST GAME"].waitForExistence(timeout: 10), "The match wasn't saved")
         capture("10 Home after match")
+
+        deleteAccount()
     }
 
     // MARK: - Steps
+
+    /// A wrong password must leave the account alone; the right one removes it.
+    @MainActor
+    private func deleteAccount() {
+        app.buttons["Gear Shape"].firstMatch.tap()
+        confirmDeletion(password: "not-the-password")
+        let refusal = app.alerts["Account problem"]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 15), "A wrong password wasn't refused")
+        capture("11 Wrong password")
+        refusal.buttons["OK"].tap()
+
+        confirmDeletion(password: "test-password-1")
+        XCTAssertTrue(
+            app.buttons["Continue with Email"].waitForExistence(timeout: 20), "The account wasn't deleted"
+        )
+    }
+
+    @MainActor
+    private func confirmDeletion(password: String) {
+        let row = app.staticTexts["Delete account"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        let alert = app.alerts["Delete account?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let field = alert.secureTextFields.firstMatch
+        field.tap()
+        field.typeText(password)
+        alert.buttons["Delete"].tap()
+    }
 
     @MainActor
     private func signUp() {
