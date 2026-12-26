@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getDatabase, ServerValue } from "firebase-admin/database";
 import type { Reference } from "firebase-admin/database";
@@ -10,7 +11,9 @@ import type {
   LobbySettings,
   RTDBGameState,
   RTDBPlayer,
+  StoredGame,
 } from "./types";
+import { pack, readGame, unpack } from "./store";
 
 // ---------------------------------------------------------------------------
 // Deck constants — mirror TycoonDaifugouKit/Models/Card.swift
@@ -28,7 +31,7 @@ RANK_STRENGTH["JKR"] = RANKS.length; // Joker beats everything
 // Deck helpers
 // ---------------------------------------------------------------------------
 
-function buildDeck(jokerCount: 0 | 1 | 2 = 0): CardString[] {
+export function buildDeck(jokerCount: 0 | 1 | 2 = 0): CardString[] {
   const deck: CardString[] = [];
   for (const suit of SUITS) {
     for (const rank of RANKS) {
@@ -44,7 +47,8 @@ function buildDeck(jokerCount: 0 | 1 | 2 = 0): CardString[] {
 function shuffleDeck(deck: CardString[]): CardString[] {
   const d = [...deck];
   for (let i = d.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    // Not Math.random: its future output can be worked out from cards already seen.
+    const j = randomInt(i + 1);
     [d[i], d[j]] = [d[j], d[i]];
   }
   return d;
@@ -154,7 +158,7 @@ async function initializeGame(lobbyId: string, lobby: Lobby): Promise<void> {
   // must never re-deal a game that has already started.
   await getDatabase()
     .ref(`/games/${lobbyId}`)
-    .transaction((current) => (current === null ? gameState : undefined));
+    .transaction((current) => (current === null ? pack(gameState) : undefined));
 }
 
 /**
@@ -166,7 +170,7 @@ export async function startGame(lobbyRef: DocumentReference, lobby: Lobby): Prom
   await initializeGame(lobbyRef.id, lobby);
 
   const gameRef = getDatabase().ref(`/games/${lobbyRef.id}`);
-  const game = (await gameRef.once("value")).val() as RTDBGameState | null;
+  const game = await readGame(gameRef);
   const dealtTo = [...(game?.playerOrder ?? [])].sort().join();
 
   const matches = await getFirestore().runTransaction(async (tx) => {
@@ -180,9 +184,9 @@ export async function startGame(lobbyRef: DocumentReference, lobby: Lobby): Prom
   });
   if (matches) return;
 
-  await gameRef.transaction((live: RTDBGameState | null) => {
+  await gameRef.transaction((live: StoredGame | null) => {
     if (live === null) return null;
-    return [...live.playerOrder].sort().join() === dealtTo ? null : undefined;
+    return [...(unpack(live)?.playerOrder ?? [])].sort().join() === dealtTo ? null : undefined;
   });
   throw new HttpsError("failed-precondition", "Players changed while starting. Please try again.");
 }
@@ -193,16 +197,17 @@ export async function endGameEarly(
   abandonedBy: string,
   onlyIf: (game: RTDBGameState) => boolean = () => true
 ): Promise<boolean> {
-  const result = await gameRef.transaction((current: RTDBGameState | null) => {
-    if (current === null) return null;
-    if (current.status !== "in_progress" || !onlyIf(current)) return undefined;
-    return {
+  const result = await gameRef.transaction((stored: StoredGame | null) => {
+    if (stored === null) return null;
+    const current = unpack(stored);
+    if (current?.status !== "in_progress" || !onlyIf(current)) return undefined;
+    return pack({
       ...current,
       status: "abandoned",
       phase: "abandoned",
       abandonedBy,
-      updatedAt: ServerValue.TIMESTAMP,
-    };
+      updatedAt: ServerValue.TIMESTAMP as number,
+    });
   });
   return result.committed && result.snapshot.exists();
 }
@@ -222,16 +227,17 @@ async function commitMove(
   update: Record<string, unknown>
 ): Promise<void> {
   const expected = state.moveCount ?? 0;
-  const result = await gameRef.transaction((current: RTDBGameState | null) => {
+  const result = await gameRef.transaction((stored: StoredGame | null) => {
     // The SDK first runs this with an empty local cache; returning null makes it
     // fetch the real value and call again.
-    if (current === null) return null;
-    if (current.status !== "in_progress" || (current.moveCount ?? 0) !== expected) return undefined;
+    if (stored === null) return null;
+    const current = unpack(stored);
+    if (current?.status !== "in_progress" || (current.moveCount ?? 0) !== expected) return undefined;
     for (const [path, value] of Object.entries(update)) {
       setPath(current as unknown as Record<string, unknown>, path, value);
     }
     current.moveCount = expected + 1;
-    return current;
+    return pack(current);
   });
   if (!result.committed || !result.snapshot.exists()) {
     throw new HttpsError("aborted", "The game has already moved on");
@@ -265,8 +271,7 @@ export const submitAction = onCall(async (request) => {
   }
 
   const gameRef = getDatabase().ref(`/games/${lobbyId}`);
-  const snapshot = await gameRef.once("value");
-  const state = snapshot.val() as RTDBGameState | null;
+  const state = await readGame(gameRef);
 
   if (!state || state.status !== "in_progress") {
     throw new HttpsError("failed-precondition", "Game is not in progress");
@@ -712,8 +717,7 @@ export const abandonGame = onCall(async (request) => {
   }
 
   const gameRef = getDatabase().ref(`/games/${lobbyId}`);
-  const snapshot = await gameRef.once("value");
-  const state = snapshot.val() as RTDBGameState | null;
+  const state = await readGame(gameRef);
 
   if (!state || state.status !== "in_progress") {
     throw new HttpsError("failed-precondition", "Game is not in progress");

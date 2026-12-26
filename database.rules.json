@@ -1,17 +1,24 @@
 {
   "rules": {
     "games": {
-      ".indexOn": ["updatedAt", "status"],
+      ".indexOn": ["public/updatedAt", "public/status"],
       "$lobbyId": {
-        ".read": "auth != null",
-        ".write": false
+        "public": {
+          ".read": "auth != null && data.child('players/' + auth.uid).exists()"
+        },
+        "hands": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid"
+          }
+        }
       }
     },
     "emotes": {
       "$lobbyId": {
-        ".read": "auth != null",
+        ".read": "auth != null && root.child('games/' + $lobbyId + '/public/players/' + auth.uid).exists()",
         "$uid": {
-          ".write": "auth != null && auth.uid === $uid"
+          ".write": "auth != null && auth.uid === $uid && root.child('games/' + $lobbyId + '/public/players/' + auth.uid).exists()",
+          ".validate": "newData.child('emoji').isString() && newData.child('emoji').val().length <= 16"
         }
       }
     }

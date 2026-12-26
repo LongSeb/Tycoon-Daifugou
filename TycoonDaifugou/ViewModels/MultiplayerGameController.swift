@@ -92,7 +92,7 @@ final class MultiplayerGameController {
 
     var isMyTurn: Bool { state?.currentPlayerUid == myUID }
 
-    var myHand: [String] { state?.players[myUID]?.handSafe ?? [] }
+    var myHand: [String] { state?.myHand ?? [] }
 
     /// The leader of a trick has to play something.
     var canPass: Bool { isMyTurn && !isSubmitting && !currentTrick.isEmpty }
@@ -126,7 +126,7 @@ final class MultiplayerGameController {
     }
 
     func cardCount(for uid: String) -> Int {
-        state?.players[uid]?.handSafe.count ?? 0
+        state?.players[uid]?.cardCount ?? 0
     }
 
     func finishRank(for uid: String) -> Int? {
@@ -142,19 +142,24 @@ final class MultiplayerGameController {
     func startListening() {
         service.listenToGame(
             lobbyId: lobbyId,
+            uid: myUID,
             onChange: { [weak self] in self?.receive($0) },
-            onFailure: { [weak self] in self?.error = $0 }
+            onFailure: { [weak self] in self?.listeningFailed($0) }
         )
         service.listenToEmotes(lobbyId: lobbyId) { [weak self] uid, emoji in
             self?.showEmote(uid: uid, emoji: emoji)
         }
     }
 
+    /// Finished games are deleted server-side, which also ends access to them. The results
+    /// on screen must survive that without an alert.
+    func listeningFailed(_ message: String) {
+        guard !isGameOver, !isAbandoned else { return }
+        error = message
+    }
+
     /// Folds one server snapshot into local state. Internal so tests can replay games.
-    func receive(_ newState: RTDBGameState?) {
-        // A missing game keeps the last known state on screen: finished games are
-        // cleaned up server-side and the results must survive that.
-        guard let newState else { return }
+    func receive(_ newState: RTDBGameState) {
         let previous = state
         state = newState
 
@@ -199,19 +204,33 @@ final class MultiplayerGameController {
         myJokers += gained(\.jokerPlayedCount)
 
         if emptiedMyHand(from: previous, to: newState) {
+            let bankrupted = [
+                previous.bankruptedPlayerUid, newState.bankruptedPlayerUid,
+                playerBankruptedByMyFinish(in: previous),
+            ]
             let fewestCardsLeft = previous.players
                 .filter { uid, player in
-                    uid != myUID && !player.isFinished
-                        && uid != newState.bankruptedPlayerUid && uid != previous.bankruptedPlayerUid
+                    uid != myUID && !player.isFinished && !bankrupted.contains(uid)
                 }
-                .map(\.value.handSafe.count)
+                .map(\.value.cardCount)
                 .min() ?? 0
             if fewestCardsLeft >= 4 { wasShutOut = true }
         }
     }
 
+    /// Finishing first bankrupts a defending Tycoon. Worked out here because the server
+    /// clears `bankruptedPlayerUid` when the same play also deals the next round.
+    private func playerBankruptedByMyFinish(in previous: RTDBGameState) -> String? {
+        guard previous.settings?.bankruptcyEnabled ?? true,
+              previous.playerOrder.count >= 3,
+              !previous.players.values.contains(where: \.isFinished),
+              previous.defendingMillionaireUid != myUID
+        else { return nil }
+        return previous.defendingMillionaireUid
+    }
+
     private func emptiedMyHand(from previous: RTDBGameState, to newState: RTDBGameState) -> Bool {
-        guard let before = previous.players[myUID], !before.isFinished, !before.handSafe.isEmpty else {
+        guard let before = previous.players[myUID], !before.isFinished, before.cardCount > 0 else {
             return false
         }
         // When my play ends the round, the new state may already hold the next deal.
@@ -220,7 +239,7 @@ final class MultiplayerGameController {
             guard let rank = newState.roundResults?["r\(previous.round)"]?[myUID] else { return false }
             return rank < newState.playerOrder.count
         }
-        return newState.players[myUID]?.handSafe.isEmpty ?? false
+        return newState.players[myUID]?.cardCount == 0
     }
 
     func stopListening() {

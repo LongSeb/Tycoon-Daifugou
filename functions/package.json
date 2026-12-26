@@ -4,7 +4,8 @@
     "build": "tsc",
     "build:watch": "tsc --watch",
     "serve": "npm run build && firebase emulators:start --only functions",
-    "deploy": "firebase deploy --only database,firestore && firebase deploy --only functions",
+    "deploy": "firebase deploy --only database && firebase deploy --only functions",
+    "deploy:firestore": "firebase deploy --only firestore",
     "logs": "firebase functions:log",
     "test:e2e": "npm run build && firebase emulators:exec --project tycooniosgame --only auth,functions,firestore,database \"node --test test/e2e.mjs\""
   },

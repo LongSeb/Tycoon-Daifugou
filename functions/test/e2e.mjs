@@ -28,18 +28,34 @@ async function call(player, name, data) {
   const res = await fetch(`${FN}/${name}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${player.token}` },
-    body: JSON.stringify({ data }),
+    body: JSON.stringify({ data: { protocol: 2, ...data } }),
   });
   const body = await res.json();
   if (body.error) throw Object.assign(new Error(body.error.message), { status: body.error.status });
   return body.result;
 }
 
+const rtdbUrl = (path, query = "") => `${RTDB}/${path}.json?ns=${PROJECT}-default-rtdb${query}`;
+
+/** Reads with admin rights and joins the public half with every hand. */
 async function readGame(id) {
-  const res = await fetch(`${RTDB}/games/${id}.json?ns=${PROJECT}-default-rtdb`, {
-    headers: { Authorization: "Bearer owner" },
-  });
-  return res.json();
+  const stored = await (await fetch(rtdbUrl(`games/${id}`), { headers: { Authorization: "Bearer owner" } })).json();
+  if (!stored) return null;
+  const { public: table, hands } = stored;
+  assert.deepEqual(Object.keys(stored).sort(), ["hands", "public"]);
+  for (const [uid, player] of Object.entries(table.players)) {
+    assert.ok(!("hand" in player), "a hand is on the table");
+    player.hand = hands[uid].cards ?? [];
+    assert.equal(player.handCount, player.hand.length, "public count disagrees with the hand");
+    assert.equal(hands[uid].moveCount, table.moveCount, "halves are from different moves");
+  }
+  return table;
+}
+
+/** Reads as a signed-in player, the way the app does. */
+async function readAs(player, path) {
+  const res = await fetch(rtdbUrl(path, `&auth=${player.token}`));
+  return { status: res.status, data: await res.json() };
 }
 
 async function readLobby(id) {
@@ -78,8 +94,11 @@ function assertCardsUnique(game) {
 
 async function playToEnd(lobbyId, humans) {
   const byUid = new Map(humans.map((h) => [h.uid, h]));
+  let lastMove = 0;
   for (let i = 0; i < 1500; i++) {
     const game = await readGame(lobbyId);
+    assert.ok((game.moveCount ?? 0) >= lastMove, "moveCount went backwards");
+    lastMove = game.moveCount ?? 0;
     if (game.status !== "in_progress") return game;
     assertCardsUnique(game);
     const player = byUid.get(game.currentPlayerUid);
@@ -154,10 +173,12 @@ test("a deal made for different players is thrown away, not joined", async () =>
   const [a, b, gone] = await Promise.all([signUp(), signUp(), signUp()]);
   const { lobbyId, inviteCode } = await call(a, "createLobby", { maxPlayers: 2 });
   await call(b, "joinWithCode", { inviteCode });
-  await fetch(`${RTDB}/games/${lobbyId}.json?ns=${PROJECT}-default-rtdb`, {
+  await fetch(rtdbUrl(`games/${lobbyId}`), {
     method: "PUT",
     headers: { Authorization: "Bearer owner" },
-    body: JSON.stringify({ status: "in_progress", updatedAt: Date.now(), playerOrder: [a.uid, gone.uid] }),
+    body: JSON.stringify({
+      public: { status: "in_progress", updatedAt: Date.now(), playerOrder: [a.uid, gone.uid] },
+    }),
   });
   await call(a, "setReady", { lobbyId });
   await assert.rejects(call(b, "setReady", { lobbyId }), /Players changed/);
@@ -228,4 +249,124 @@ test("usernames can only be claimed or released by their owner", async () => {
   assert.equal(await write(thief, "PATCH", thief.uid), 403);
   assert.equal(await write(thief, "DELETE"), 403);
   assert.equal(await write(owner, "DELETE"), 200);
+});
+
+test("players see their own cards and the table, and nothing else", async () => {
+  const { humans: [me, rival], lobbyId } = await startPrivateGame(2);
+  const outsider = await signUp();
+  const game = await readGame(lobbyId);
+
+  const table = await readAs(me, `games/${lobbyId}/public`);
+  assert.equal(table.status, 200);
+  const text = JSON.stringify(table.data);
+  for (const card of Object.values(game.players).flatMap((p) => p.hand)) {
+    assert.ok(!text.includes(`"${card}"`), `${card} leaked`);
+  }
+  assert.deepEqual((await readAs(me, `games/${lobbyId}/hands/${me.uid}`)).data.cards, game.players[me.uid].hand);
+
+  for (const [who, path] of [
+    [me, `games/${lobbyId}/hands/${rival.uid}`],
+    [me, `games/${lobbyId}/hands`],
+    [me, `games/${lobbyId}`],
+    [me, "games"],
+    [outsider, `games/${lobbyId}/public`],
+    [outsider, `games/${lobbyId}/hands/${me.uid}`],
+    [outsider, `emotes/${lobbyId}`],
+  ]) {
+    assert.equal((await readAs(who, path)).status, 401, path);
+  }
+
+  const put = (who, path, body) =>
+    fetch(rtdbUrl(path, `&auth=${who.token}`), { method: "PUT", body: JSON.stringify(body) }).then((r) => r.status);
+  assert.equal(await put(me, `games/${lobbyId}/hands/${me.uid}/cards`, ["2S"]), 401);
+  assert.equal(await put(me, `games/${lobbyId}/public/status`, "finished"), 401);
+  const emote = { emoji: "🔥", ts: Date.now() };
+  assert.equal(await put(me, `emotes/${lobbyId}/${me.uid}`, emote), 200);
+  assert.equal((await readAs(rival, `emotes/${lobbyId}`)).status, 200);
+  assert.equal(await put(outsider, `emotes/${lobbyId}/${outsider.uid}`, emote), 401);
+});
+
+test("the cleanup query finds games stored in the old shape", async () => {
+  const headers = { Authorization: "Bearer owner" };
+  await fetch(rtdbUrl("games/old-shape"), {
+    method: "PUT", headers, body: JSON.stringify({ status: "finished", updatedAt: 1 }),
+  });
+  const { lobbyId } = await startPrivateGame(2);
+  const query = `&orderBy="public/updatedAt"&endAt=${Date.now() - 86_400_000}`;
+  const stale = await (await fetch(rtdbUrl("games", query), { headers })).json();
+  assert.ok("old-shape" in stale);
+  assert.ok(!(lobbyId in stale));
+});
+
+test("apps that can't read private hands are told to update", async () => {
+  const old = await signUp();
+  for (const [name, data] of [
+    ["createLobby", { maxPlayers: 2 }],
+    ["joinQueue", { maxPlayers: 2 }],
+    ["joinWithCode", { inviteCode: "ABCDEF" }],
+  ]) {
+    for (const protocol of [undefined, 1]) {
+      await assert.rejects(call(old, name, { ...data, protocol }), {
+        status: "FAILED_PRECONDITION",
+        message: "Please update Tycoon from the App Store to play online.",
+      });
+    }
+  }
+});
+
+test("a friendship needs a request its owner really sent", async () => {
+  const [ann, bob, eve] = await Promise.all([signUp(), signUp(), signUp()]);
+  const root = `projects/${PROJECT}/databases/(default)/documents`;
+  const field = (v) => (typeof v === "number" ? { integerValue: String(v) } : { stringValue: v });
+  const set = (path, data, mask) => ({
+    update: {
+      name: `${root}/${path}`,
+      fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, field(v)])),
+    },
+    ...(mask && { updateMask: { fieldPaths: Object.keys(data) }, currentDocument: { exists: true } }),
+  });
+  const commit = (who, ...writes) =>
+    fetch(`${FIRESTORE}:commit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${who.token}` },
+      body: JSON.stringify({ writes }),
+    }).then((r) => r.status);
+  const entry = (owner, friend) => `players/${owner.uid}/friends/${friend.uid}`;
+  const profile = (name) => ({ username: name, emoji: "😎", level: 1 });
+  const request = (id, from, to) => set(`friendRequests/${id}`, { fromUid: from.uid, toUid: to.uid, status: "pending" });
+  const status = (id, value) => set(`friendRequests/${id}`, { status: value }, true);
+  const accept = (id, from, to) => [
+    set(entry(to, from), { ...profile("sender"), requestId: id }),
+    set(entry(from, to), { ...profile("accepter"), requestId: id }),
+    status(id, "accepted"),
+  ];
+  const id = `req_${ann.uid}`;
+
+  // Eve can't add herself: no request, a made-up one, one she sent, or somebody else's.
+  assert.equal(await commit(eve, set(entry(ann, eve), profile("eve"))), 403);
+  assert.equal(await commit(eve, set(entry(ann, eve), { ...profile("eve"), requestId: "nope" })), 403);
+  assert.equal(await commit(eve, request(`fake_${id}`, ann, eve)), 403);
+  assert.equal(await commit(eve, request(`own_${id}`, eve, ann)), 200);
+  assert.equal(await commit(eve, set(entry(ann, eve), { ...profile("eve"), requestId: `own_${id}` })), 403);
+
+  assert.equal(await commit(ann, request(id, ann, bob)), 200);
+  assert.equal(await commit(eve, set(entry(ann, eve), { ...profile("eve"), requestId: id })), 403);
+  // The recipient can't rewrite who a request is from, or use it without accepting it.
+  assert.equal(await commit(bob, set(`friendRequests/${id}`, { fromUid: eve.uid }, true)), 403);
+  assert.equal(await commit(bob, set(entry(ann, bob), { ...profile("bob"), requestId: id })), 403);
+
+  assert.equal(await commit(bob, ...accept(id, ann, bob)), 200);
+  assert.equal(await commit(bob, set(entry(ann, bob), { username: "bobby", level: 2 }, true)), 200);
+  assert.equal(await commit(bob, set(entry(ann, bob), { addedAt: "forged" }, true)), 403);
+  assert.equal(await commit(bob, status(id, "pending")), 403);
+
+  // Unfriending works from either side, and the used request doesn't let Bob back in.
+  assert.equal(await commit(ann, { delete: `${root}/${entry(ann, bob)}` }, { delete: `${root}/${entry(bob, ann)}` }), 200);
+  assert.equal(await commit(bob, set(entry(ann, bob), { ...profile("bob"), requestId: id })), 403);
+
+  // Requests crossing in the post: the second acceptance overwrites the first friendship.
+  assert.equal(await commit(ann, request(`a_${id}`, ann, bob)), 200);
+  assert.equal(await commit(bob, request(`b_${id}`, bob, ann)), 200);
+  assert.equal(await commit(bob, ...accept(`a_${id}`, ann, bob)), 200);
+  assert.equal(await commit(ann, ...accept(`b_${id}`, bob, ann)), 200);
 });

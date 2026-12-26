@@ -248,7 +248,7 @@ struct MultiplayerGameView: View {
         let player = state.players[uid]
         let isActive = state.currentPlayerUid == uid
         let isBankrupt = controller.isBankrupt(uid)
-        let cardCount = isBankrupt ? 0 : (player?.handSafe.count ?? 0)
+        let cardCount = isBankrupt ? 0 : (player?.cardCount ?? 0)
         let total = state.playerOrder.count
         let rankLabel: String = {
             if isBankrupt { return "BANKRUPT" }
@@ -480,7 +480,7 @@ struct MultiplayerGameView: View {
 
     private func actionArea(state: RTDBGameState) -> some View {
         let myPlayer = state.players[controller.myUID]
-        let myCardCount = myPlayer?.handSafe.count ?? 0
+        let myCardCount = myPlayer?.cardCount ?? 0
         let myRankLabel = myPlayer?.finishRank.map { finishRankLabel($0, total: state.playerOrder.count) }
             ?? controller.carryOverTitle(for: controller.myUID)
             ?? "Commoner"

@@ -12,6 +12,7 @@ export const createLobby = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
   const me = await loadLobbyPlayer(uid, request.data);
   const inviteCode = generateCode();
@@ -40,6 +41,7 @@ export const joinWithCode = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
   const me = await loadLobbyPlayer(uid, request.data);
   const { inviteCode } = request.data as { inviteCode: string };
@@ -74,6 +76,7 @@ export const joinQueue = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Must be signed in");
   }
 
+  requireCurrentApp(request.data);
   const uid = request.auth.uid;
   const me = await loadLobbyPlayer(uid, request.data);
   const maxPlayers = parseMaxPlayers(request.data.maxPlayers);
@@ -223,6 +226,19 @@ export const leaveLobby = onCall(async (request) => {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// Raise when a change makes older apps unable to play. Version 2: hands became private,
+// so apps that don't send a version can't see their own cards.
+const PROTOCOL = 2;
+
+function requireCurrentApp(data: { protocol?: unknown } | null): void {
+  if (typeof data?.protocol !== "number" || data.protocol < PROTOCOL) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Please update Tycoon from the App Store to play online."
+    );
+  }
+}
 
 /** Builds the caller's lobby entry from the request, falling back to their stored profile. */
 async function loadLobbyPlayer(uid: string, data: Record<string, unknown>): Promise<LobbyPlayer> {

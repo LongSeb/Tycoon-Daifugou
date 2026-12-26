@@ -7,12 +7,15 @@ private let playersCollection = Firestore.firestore().collection("players")
 
 @MainActor
 final class MultiplayerService {
+    /// Tells the server this version reads its hand from the private node. Older versions
+    /// don't send it and are asked to update.
+    private static let protocolVersion = 2
+
     private let functions: Functions
     private let rtdb: Database
     private let firestore: Firestore
 
-    private var gameObserverHandle: UInt?
-    private var gameRef: DatabaseReference?
+    private var gameObservers: [(ref: DatabaseReference, handle: UInt)] = []
     private var lobbyListener: ListenerRegistration?
 
     private var emoteRef: DatabaseReference?
@@ -30,7 +33,7 @@ final class MultiplayerService {
     // MARK: - Callable functions
 
     func createLobby(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> (lobbyId: String, inviteCode: String) {
-        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title]
+        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("createLobby").call(params)
@@ -42,7 +45,7 @@ final class MultiplayerService {
     }
 
     func joinWithCode(_ code: String, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
-        var params: [String: Any] = ["inviteCode": code, "displayName": displayName, "emoji": emoji, "title": title]
+        var params: [String: Any] = ["inviteCode": code, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinWithCode").call(params)
@@ -53,7 +56,7 @@ final class MultiplayerService {
     }
 
     func joinQueue(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
-        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title]
+        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinQueue").call(params)
@@ -109,40 +112,43 @@ final class MultiplayerService {
 
     // MARK: - RTDB game listener
 
+    /// Follows a game as one player sees it: the shared state plus that player's own hand.
+    ///
     /// `onFailure` receives a user-facing message when the server refuses the
     /// subscription or sends a game this version of the app can't read.
     func listenToGame(
         lobbyId: String,
-        onChange: @escaping (RTDBGameState?) -> Void,
+        uid: String,
+        onChange: @escaping (RTDBGameState) -> Void,
         onFailure: @escaping (String) -> Void
     ) {
         stopListeningToGame()
+        var pairer = GameSnapshotPairer()
 
-        let ref = rtdb.reference(withPath: "games/\(lobbyId)")
-        gameRef = ref
-        gameObserverHandle = ref.observe(.value, with: { snapshot in
+        observe("games/\(lobbyId)/public", as: RTDBGameState.self, onFailure: onFailure) { shared in
+            if let state = pairer.update(shared: shared) { onChange(state) }
+        }
+        observe("games/\(lobbyId)/hands/\(uid)", as: RTDBHand.self, onFailure: onFailure) { hand in
+            if let state = pairer.update(hand: hand) { onChange(state) }
+        }
+    }
+
+    /// Delivers every value at `path`, or nil while there is none.
+    private func observe<Value: Decodable>(
+        _ path: String,
+        as type: Value.Type,
+        onFailure: @escaping (String) -> Void,
+        onValue: @escaping (Value?) -> Void
+    ) {
+        let ref = rtdb.reference(withPath: path)
+        let handle = ref.observe(.value, with: { snapshot in
             guard let value = snapshot.value, !(value is NSNull) else {
-                Task { @MainActor in onChange(nil) }
+                Task { @MainActor in onValue(nil) }
                 return
             }
-            // RTDB coerces objects whose keys are all consecutive integers into
-            // NSArrays. Guard against this for `roundResults` (keyed "r1", "r2"
-            // now, but defensive in case of any leftover data in old format).
-            var root = value
-            if var dict = value as? [String: Any],
-               let arr = dict["roundResults"] as? [Any] {
-                var fixed: [String: Any] = [:]
-                for (i, item) in arr.enumerated() {
-                    if let item = item as? [String: Any], !item.isEmpty {
-                        fixed["r\(i)"] = item
-                    }
-                }
-                dict["roundResults"] = fixed.isEmpty ? nil : fixed
-                root = dict
-            }
-            if let data = try? JSONSerialization.data(withJSONObject: root),
-               let state = try? JSONDecoder().decode(RTDBGameState.self, from: data) {
-                Task { @MainActor in onChange(state) }
+            if let data = try? JSONSerialization.data(withJSONObject: Self.repairRoundResults(in: value)),
+               let decoded = try? JSONDecoder().decode(type, from: data) {
+                Task { @MainActor in onValue(decoded) }
             } else {
                 Task { @MainActor in
                     onFailure("This game couldn't be loaded. Check the App Store for an update.")
@@ -153,14 +159,31 @@ final class MultiplayerService {
                 onFailure("Lost access to this game. Leave and try again.")
             }
         })
+        gameObservers.append((ref, handle))
+    }
+
+    /// RTDB coerces objects whose keys are all consecutive integers into
+    /// NSArrays. Guard against this for `roundResults` (keyed "r1", "r2"
+    /// now, but defensive in case of any leftover data in old format).
+    private static func repairRoundResults(in value: Any) -> Any {
+        guard var dict = value as? [String: Any], let arr = dict["roundResults"] as? [Any] else {
+            return value
+        }
+        var fixed: [String: Any] = [:]
+        for (i, item) in arr.enumerated() {
+            if let item = item as? [String: Any], !item.isEmpty {
+                fixed["r\(i)"] = item
+            }
+        }
+        dict["roundResults"] = fixed.isEmpty ? nil : fixed
+        return dict
     }
 
     func stopListeningToGame() {
-        if let ref = gameRef, let handle = gameObserverHandle {
-            ref.removeObserver(withHandle: handle)
+        for observer in gameObservers {
+            observer.ref.removeObserver(withHandle: observer.handle)
         }
-        gameRef = nil
-        gameObserverHandle = nil
+        gameObservers = []
     }
 
     func stopAll() {

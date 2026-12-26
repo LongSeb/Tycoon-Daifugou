@@ -47,13 +47,13 @@ export const sweepStaleGames = onSchedule("every 1 minutes", async () => {
   // ever played, once a minute, and RTDB egress is billed.
   const snap = await rtdb
     .ref("/games")
-    .orderByChild("status")
+    .orderByChild("public/status")
     .equalTo("in_progress")
     .once("value");
 
   const stale: Reference[] = [];
   snap.forEach((child) => {
-    if (child.val().updatedAt <= cutoff) stale.push(child.ref);
+    if (child.child("public/updatedAt").val() <= cutoff) stale.push(child.ref);
   });
   // Re-checked inside the write, in case a move arrived since the query.
   await Promise.all(
@@ -65,7 +65,8 @@ export const sweepStaleGames = onSchedule("every 1 minutes", async () => {
 // purgeOldGames — delete games (and their emotes) untouched for a day
 //
 // Match state is throwaway: players' results are saved to their own profile when the
-// game ends. Runs in small pages so a large backlog drains gradually.
+// game ends. Games stored before hands were private have no public/updatedAt; they sort
+// first and are cleared too. Runs in small pages so a large backlog drains gradually.
 // ---------------------------------------------------------------------------
 const GAME_RETENTION_MS = 24 * 60 * 60 * 1000; // 1 day
 const PURGE_PAGE_SIZE = 200;
@@ -74,7 +75,7 @@ export const purgeOldGames = onSchedule("every 60 minutes", async () => {
   const rtdb = getDatabase();
   const snap = await rtdb
     .ref("/games")
-    .orderByChild("updatedAt")
+    .orderByChild("public/updatedAt")
     .endAt(Date.now() - GAME_RETENTION_MS)
     .limitToFirst(PURGE_PAGE_SIZE)
     .once("value");

@@ -45,11 +45,12 @@ struct RTDBPlayer: Codable {
     var title: String?
     var borderID: String?
     var equippedSkinID: String?
-    var hand: [String]?
+    /// Everyone can see how many cards a player holds, never which ones.
+    var handCount: Int?
     var finishRank: Int?
     var connected: Bool?
 
-    var handSafe: [String] { hand ?? [] }
+    var cardCount: Int { handCount ?? 0 }
     var isFinished: Bool { finishRank != nil }
 }
 
@@ -81,9 +82,44 @@ struct RTDBGameState: Codable {
     var bankruptcyEventCount: Int?
     var jokerPlayedCount: Int?
 
+    /// My own cards. Not part of the shared state: `GameSnapshotPairer` fills this in
+    /// from the private hand node.
+    var myHand: [String]?
+
     var currentTrickSafe: [[String]] { currentTrick ?? [] }
     var isFinished: Bool { status == "finished" }
     var isAbandoned: Bool { status == "abandoned" }
+}
+
+/// The private node holding one player's cards. The server writes it in the same
+/// transaction as the shared state and stamps both with the same `moveCount`.
+struct RTDBHand: Codable, Equatable {
+    var cards: [String]?
+    var moveCount: Int
+}
+
+/// Joins the shared state with my private hand. They arrive through separate listeners,
+/// so one is briefly ahead of the other; only a matching pair is ever released.
+struct GameSnapshotPairer {
+    private var shared: RTDBGameState?
+    private var hand: RTDBHand?
+
+    /// Returns the combined state once both halves describe the same move.
+    mutating func update(shared: RTDBGameState?) -> RTDBGameState? {
+        self.shared = shared
+        return paired()
+    }
+
+    mutating func update(hand: RTDBHand?) -> RTDBGameState? {
+        self.hand = hand
+        return paired()
+    }
+
+    private func paired() -> RTDBGameState? {
+        guard var state = shared, let hand, state.moveCount == hand.moveCount else { return nil }
+        state.myHand = hand.cards ?? []
+        return state
+    }
 }
 
 // MARK: - Action

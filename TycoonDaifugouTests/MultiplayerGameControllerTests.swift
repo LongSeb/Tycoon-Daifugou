@@ -32,14 +32,15 @@ struct MultiplayerGameControllerTests {
             currentPlayerUid: turn,
             playerOrder: order,
             players: Dictionary(uniqueKeysWithValues: order.map {
-                ($0, RTDBPlayer(displayName: $0, hand: hands[$0], finishRank: finishRanks[$0]))
+                ($0, RTDBPlayer(displayName: $0, handCount: hands[$0]?.count ?? 0, finishRank: finishRanks[$0]))
             }),
             currentTrick: trick,
             passCountSinceLastPlay: 0,
             isRevolutionActive: false,
             status: status,
             updatedAt: 0,
-            roundResults: results
+            roundResults: results,
+            myHand: hands["me"] ?? []
         )
         configure(&state)
         return state
@@ -81,11 +82,12 @@ struct MultiplayerGameControllerTests {
         #expect(controller.cumulativePoints(for: "me") == 30)
     }
 
-    @Test("results stay on screen after the server deletes the finished game")
+    @Test("losing access to a finished game keeps the results on screen without an alert")
     func finishedGameSurvivesDeletion() {
         let controller = makeController()
         controller.receive(makeState(turn: "a", hands: [:], status: "finished", results: ["r1": meFirst]))
-        controller.receive(nil)
+        controller.listeningFailed("Lost access")
+        #expect(controller.error == nil)
         #expect(controller.isGameOver)
         #expect(controller.gameEndStats != nil)
     }
@@ -147,6 +149,66 @@ struct MultiplayerGameControllerTests {
         controller.receive(makeState(turn: "a", hands: [:], status: "finished", results: ["r1": meFirst]))
         let labels = controller.gameEndStats?.xpResult.bonuses.map(\.label) ?? []
         #expect(labels.contains("Shut-out finish"))
+    }
+
+    @Test("a Tycoon I bankrupt by ending the round doesn't spoil the shut-out")
+    func bankruptedTycoonIsIgnoredWhenRoundEnds() {
+        let five = ["6D", "7D", "8D", "9D", "10D"]
+        let controller = makeController()
+        let threePlayers: (inout RTDBGameState) -> Void = {
+            $0.playerOrder = ["me", "a", "b"]
+            $0.players["c"] = nil
+            $0.defendingMillionaireUid = "a"
+        }
+        controller.receive(makeState(
+            round: 2, turn: "me", hands: ["me": ["3D"], "a": ["4D", "5D"], "b": five], configure: threePlayers
+        ))
+        let ranks = ["me": 1, "b": 2, "a": 3]
+        controller.receive(makeState(
+            round: 3, turn: "a", hands: fullHands, results: ["r2": ranks], configure: threePlayers
+        ))
+        controller.receive(makeState(
+            round: 3, turn: "a", hands: [:], status: "finished",
+            results: ["r2": ranks, "r3": ranks], configure: threePlayers
+        ))
+        let labels = controller.gameEndStats?.xpResult.bonuses.map(\.label) ?? []
+        #expect(labels.contains("Shut-out finish"))
+    }
+
+    // MARK: - Pairing the shared state with my hand
+
+    private func shared(move: Int) -> RTDBGameState {
+        var state = makeState(turn: "me", hands: fullHands) { $0.moveCount = move }
+        state.myHand = nil
+        return state
+    }
+
+    @Test("a state is released only once my hand has caught up, whichever arrives first")
+    func pairerWaitsForBothHalves() {
+        var pairer = GameSnapshotPairer()
+        #expect(pairer.update(shared: shared(move: 0)) == nil)
+        #expect(pairer.update(hand: RTDBHand(cards: ["3D"], moveCount: 0))?.myHand == ["3D"])
+
+        #expect(pairer.update(hand: RTDBHand(cards: ["4D"], moveCount: 1)) == nil)
+        let next = pairer.update(shared: shared(move: 1))
+        #expect(next?.moveCount == 1)
+        #expect(next?.myHand == ["4D"])
+    }
+
+    @Test("an empty hand is still a hand")
+    func pairerAcceptsEmptyHand() {
+        var pairer = GameSnapshotPairer()
+        _ = pairer.update(shared: shared(move: 7))
+        #expect(pairer.update(hand: RTDBHand(cards: nil, moveCount: 7))?.myHand == [])
+    }
+
+    @Test("a deleted half releases nothing")
+    func pairerHandlesDeletion() {
+        var pairer = GameSnapshotPairer()
+        _ = pairer.update(shared: shared(move: 2))
+        _ = pairer.update(hand: RTDBHand(cards: ["3D"], moveCount: 2))
+        #expect(pairer.update(shared: nil) == nil)
+        #expect(pairer.update(hand: RTDBHand(cards: ["3D"], moveCount: 2)) == nil)
     }
 
     // MARK: - Turn handling

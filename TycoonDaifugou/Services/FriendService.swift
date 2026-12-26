@@ -92,18 +92,22 @@ final class FriendService {
         let myFriendRef = friendsCollection(request.toUid).document(request.fromUid)
         let theirFriendRef = friendsCollection(request.fromUid).document(request.toUid)
 
+        // `requestId` is required: the security rules only let me into their list on the
+        // strength of this request being accepted in the same batch.
         let now = Timestamp(date: Date())
         batch.setData([
             "username": request.fromUsername,
             "emoji": request.fromEmoji,
             "level": request.fromLevel,
-            "addedAt": now
+            "addedAt": now,
+            "requestId": request.id
         ], forDocument: myFriendRef)
         batch.setData([
             "username": myUsername,
             "emoji": myEmoji,
             "level": myLevel,
-            "addedAt": now
+            "addedAt": now,
+            "requestId": request.id
         ], forDocument: theirFriendRef)
 
         let requestRef = requestsCollection().document(request.id)

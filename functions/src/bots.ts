@@ -1,9 +1,10 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onValueWritten } from "firebase-functions/v2/database";
 import { getFirestore } from "firebase-admin/firestore";
-import { getDatabase, ServerValue } from "firebase-admin/database";
+import { getDatabase } from "firebase-admin/database";
 import type { CardString, GameAction, Lobby, LobbyPlayer, RTDBGameState } from "./types";
-import { startGame, applyPass, applyPlay, cardRankStr, cardStrength, effectiveStrength } from "./game";
+import { readGame, unpack } from "./store";
+import { startGame, applyPass, applyPlay, buildDeck, cardRankStr, cardStrength, effectiveStrength } from "./game";
 
 // ---------------------------------------------------------------------------
 // Bot identity pool
@@ -130,7 +131,7 @@ export const handleBotTurn = onValueWritten(
     retry: true,
   },
   async (event) => {
-    const after = event.data.after.val() as RTDBGameState | null;
+    const after = unpack(event.data.after.val());
     if (!after || after.status !== "in_progress") return;
 
     const botUIDs: string[] = after.botUIDs ?? [];
@@ -144,8 +145,7 @@ export const handleBotTurn = onValueWritten(
 
     // Re-read state — bail if the turn has already moved on
     const gameRef = getDatabase().ref(`/games/${event.params.lobbyId}`);
-    const snap = await gameRef.once("value");
-    const state = snap.val() as RTDBGameState | null;
+    const state = await readGame(gameRef);
 
     if (!state || state.status !== "in_progress") return;
     if (state.currentPlayerUid !== after.currentPlayerUid) return;
@@ -356,32 +356,29 @@ function feat_cardValueSpent(cards: CardString[], isRevolution: boolean): number
 }
 
 /**
- * Effective rank: how dominant is this card among cards still held by opponents?
+ * Effective rank: how dominant is this card among the cards the bot can't see?
  * On lead, returns 0 (no trick to win — spending strong cards is irrelevant).
- * The Cloud Function has full RTDB visibility, so we compare directly against
- * opponents' actual hands rather than estimating from the played pile.
+ * Compares against the deck minus the bot's hand and the cards on the table, never
+ * against opponents' real hands: bots play by the same information as people.
  */
 function feat_effectiveRank(
   cards: CardString[],
   hand: CardString[],
   state: RTDBGameState,
-  botUID: string,
   isRevolution: boolean
 ): number {
   if (cards.length === 0) return 0.0;
   if ((state.currentTrick ?? []).length === 0) return 0.0;
 
-  const opponentCards: CardString[] = [];
-  for (const [uid, pd] of Object.entries(state.players)) {
-    if (uid !== botUID) opponentCards.push(...((pd as { hand?: CardString[] }).hand ?? []));
-  }
-  if (opponentCards.length === 0) return feat_cardValueSpent(cards, isRevolution);
+  const seen = new Set([...hand, ...(state.currentTrick ?? []).flat()]);
+  const unseen = buildDeck((state.settings?.jokerCount ?? 2) as 0 | 1 | 2).filter((c) => !seen.has(c));
+  if (unseen.length === 0) return feat_cardValueSpent(cards, isRevolution);
 
   let sum = 0.0;
   for (const card of cards) {
     if (card.startsWith("JKR")) { sum += 1.0; continue; }
     const myStr = normStr(card, isRevolution);
-    sum += opponentCards.filter((c) => normStr(c, isRevolution) <= myStr).length / opponentCards.length;
+    sum += unseen.filter((c) => normStr(c, isRevolution) <= myStr).length / unseen.length;
   }
   return sum / cards.length;
 }
@@ -409,7 +406,6 @@ function scoreCandidate(
   cards: CardString[],
   hand: CardString[],
   state: RTDBGameState,
-  botUID: string,
   w: BotWeights,
   isRevolution: boolean,
   settings: Record<string, unknown>
@@ -419,7 +415,7 @@ function scoreCandidate(
     w.winLikelihood * feat_winLikelihood(cards, state, isRevolution) +
     w.comboIntegrity * feat_comboIntegrity(cards, hand) +
     w.cardValueSpent * feat_cardValueSpent(cards, isRevolution) +
-    w.effectiveRank  * feat_effectiveRank(cards, hand, state, botUID, isRevolution) +
+    w.effectiveRank  * feat_effectiveRank(cards, hand, state, isRevolution) +
     w.eightStopValue * feat_eightStop(cards, hand, state, settings) +
     w.jokerHoarding  * feat_jokerHoarding(cards)
   );
@@ -452,7 +448,7 @@ function chooseBotAction(hand: CardString[], state: RTDBGameState, botUID: strin
   // The leader can't pass, so any legal lead beats the pass baseline.
   let bestScore = isLead ? -Infinity : weights.passBias;
   for (const cards of candidates) {
-    const s = scoreCandidate(cards, hand, state, botUID, weights, isRevolution, settings);
+    const s = scoreCandidate(cards, hand, state, weights, isRevolution, settings);
     if (s > bestScore) { bestScore = s; best = cards; }
   }
 
