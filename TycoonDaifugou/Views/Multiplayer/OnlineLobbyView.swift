@@ -6,6 +6,7 @@ struct OnlineLobbyView: View {
     let onDismiss: () -> Void
 
     @Environment(FriendsViewModel.self) private var friendsVM
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showCodeEntry = false
     @State private var startedLobbyId: String?
     @State private var showManualCodeEntry = false
@@ -33,7 +34,13 @@ struct OnlineLobbyView: View {
                 errorContent(message: msg, vm: vm)
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { lobbyVM.didEnterBackground() }
+            if phase == .active { lobbyVM.didBecomeActive() }
+        }
         .onChange(of: lobbyVM.currentLobby?.status) { oldStatus, newStatus in
+            // Already out of the lobby, perhaps with a message to show.
+            guard lobbyVM.isInLobby else { return }
             if newStatus == "in_progress", let id = lobbyVM.lobbyId, id != startedLobbyId {
                 startedLobbyId = id
                 onGameStarted(id)
