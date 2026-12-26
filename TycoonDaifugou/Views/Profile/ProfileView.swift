@@ -71,7 +71,8 @@ struct ProfileView: View {
                 profile: profile,
                 onSkinSelect: { store?.updateEquippedSkin($0.id) },
                 onTitleSelect: { store?.updateEquippedTitle($0) },
-                onGameboardSelect: { store?.updateEquippedGameboard($0) }
+                onGameboardSelect: { store?.updateEquippedGameboard($0) },
+                onEmotesChange: { store?.updateEquippedEmotes($0) }
             )
             .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.height(320)])
             .presentationDragIndicator(.hidden)

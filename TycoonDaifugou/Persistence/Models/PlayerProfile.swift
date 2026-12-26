@@ -46,6 +46,7 @@ final class PlayerProfile {
     var equippedSkinID: String = "default"
     var equippedBorderID: String? = nil
     var equippedGameboardID: String? = nil
+    var equippedEmoteIDs: [String] = []
     var hasPrestigeBadge: Bool = false
     var hardModeWins: Int = 0
 
@@ -135,6 +136,16 @@ final class PlayerProfile {
         UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
             if case .gameboard(let g) = $0.type { return g } else { return nil }
         }
+    }
+
+    var unlockedEmotes: [Emote] {
+        Emote.free + UnlockRegistry.unlocks(upToLevel: unlockLevel)
+            .sorted { $0.level < $1.level }
+            .compactMap { if case .emote(let e) = $0.type { return e } else { return nil } }
+    }
+
+    var equippedEmotes: [Emote] {
+        Emote.loadout(savedIDs: equippedEmoteIDs, unlocked: unlockedEmotes)
     }
 
     var isExtendedStatsUnlocked: Bool { unlockLevel >= 5 }

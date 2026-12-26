@@ -67,6 +67,12 @@ final class GameRecordStore {
         profileDidChange?()
     }
 
+    func updateEquippedEmotes(_ emotes: [Emote]) {
+        profile.equippedEmoteIDs = emotes.map(\.id)
+        try? context.save()
+        profileDidChange?()
+    }
+
     func resetForSignOut() {
         profile.username = "TycoonPlayer"
         try? context.save()
@@ -128,6 +134,7 @@ final class GameRecordStore {
         profile.equippedSkinID = snapshot.equippedSkinID
         profile.equippedBorderID = snapshot.equippedBorderID
         profile.equippedGameboardID = snapshot.equippedGameboardID
+        profile.equippedEmoteIDs = snapshot.equippedEmoteIDs ?? []
         profile.hasPrestigeBadge = snapshot.hasPrestigeBadge
         profile.hardModeWins = snapshot.hardModeWins
         profile.prestigeLevel = snapshot.prestigeLevel
@@ -189,6 +196,15 @@ final class GameRecordStore {
     // MARK: - Save
 
     private(set) var pendingLevelUpUnlocks: [UnlockDefinition]? = nil
+
+    /// Whether the game just saved was a win. Nil once `takeLastOutcome` has read it.
+    private var lastOutcomeWasWin: Bool?
+
+    /// Hands over the result of a game finished since the last call, if there was one.
+    func takeLastOutcome() -> Bool? {
+        defer { lastOutcomeWasWin = nil }
+        return lastOutcomeWasWin
+    }
 
     func clearLevelUpUnlocks() {
         pendingLevelUpUnlocks = nil
@@ -347,6 +363,7 @@ final class GameRecordStore {
             }
         }
 
+        lastOutcomeWasWin = isWin(record)
         try? context.save()
         records = Self.fetchAllRecords(context: context)
         return record
@@ -436,6 +453,7 @@ final class GameRecordStore {
             if endStats.wasThreeRoundSweep { profile.sweepsAchieved += 1 }
         }
 
+        lastOutcomeWasWin = isWin(record)
         try? context.save()
         records = Self.fetchAllRecords(context: context)
         return record
@@ -600,6 +618,8 @@ final class GameRecordStore {
             }(),
             equippedGameboardID: profile.equippedGameboardID,
             unlockedGameboards: profile.unlockedGameboards,
+            equippedEmotes: profile.equippedEmotes,
+            unlockedEmotes: profile.unlockedEmotes,
             lockedGameboards: {
                 let unlockedIDs = Set(profile.unlockedGameboards.map(\.id))
                 return UnlockRegistry.all.compactMap {
@@ -731,6 +751,7 @@ final class GameRecordStore {
         case .cardSkin:      return .lock
         case .profileBorder: return .star
         case .gameboard:     return .star
+        case .emote:         return .star
         case .featureGate:   return .chart
         case .prestigeBadge: return .badge
         }

@@ -12,6 +12,7 @@ enum AppSettings {
         static let hapticsEnabled = "settings.hapticsEnabled"
         static let foilEffectsEnabled = "settings.foilEffectsEnabled"
         static let difficulty = "settings.difficulty"
+        static let remindersEnabled = "settings.remindersEnabled"
     }
 
     static let minOpponentCount = 1
@@ -42,6 +43,11 @@ enum AppSettings {
         let stored = UserDefaults.standard.integer(forKey: Key.roundsPerGame)
         let resolved = stored == 0 ? defaultRoundsPerGame : stored
         return max(minRoundsPerGame, min(maxRoundsPerGame, resolved))
+    }
+
+    /// On by default, but reminders also need the system's permission.
+    static func loadRemindersEnabled() -> Bool {
+        UserDefaults.standard.object(forKey: Key.remindersEnabled) as? Bool ?? true
     }
 
     static func loadDifficulty() -> Difficulty {

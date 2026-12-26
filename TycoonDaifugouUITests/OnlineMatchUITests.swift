@@ -36,6 +36,11 @@ final class OnlineMatchUITests: XCTestCase {
         capture("06 Match")
         XCTAssertTrue(app.buttons["Leave game"].isHittable, "The way out is off screen")
 
+        app.buttons["Emotes"].tap()
+        app.buttons["Laugh"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Laugh"].waitForExistence(timeout: 3), "The emote never showed")
+        capture("06a Emote")
+
         playUntilGameOver()
         capture("09 Game over")
 

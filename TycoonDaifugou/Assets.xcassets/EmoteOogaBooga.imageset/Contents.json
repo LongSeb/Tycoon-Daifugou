@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "EmoteOogaBooga.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

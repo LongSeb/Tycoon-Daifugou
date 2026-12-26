@@ -5,6 +5,7 @@ enum UnlockType {
     case cardSkin(CardSkin)
     case profileBorder(ProfileBorder)
     case gameboard(Gameboard)
+    case emote(Emote)
     case featureGate(String)
     case prestigeBadge
 }

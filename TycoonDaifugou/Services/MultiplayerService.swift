@@ -194,12 +194,13 @@ final class MultiplayerService {
 
     // MARK: - Emote RTDB
 
-    func sendEmote(lobbyId: String, uid: String, emoji: String) {
-        let data: [String: Any] = ["emoji": emoji, "ts": Date().timeIntervalSince1970 * 1000]
+    func sendEmote(lobbyId: String, uid: String, emote: Emote) {
+        // Versions before 1.2 ignore "emote" and show the emoji.
+        let data: [String: Any] = ["emoji": emote.emoji, "emote": emote.id, "ts": Date().timeIntervalSince1970 * 1000]
         rtdb.reference(withPath: "emotes/\(lobbyId)/\(uid)").setValue(data)
     }
 
-    func listenToEmotes(lobbyId: String, onChange: @escaping (String, String) -> Void) {
+    func listenToEmotes(lobbyId: String, onChange: @escaping (String, Emote) -> Void) {
         stopListeningToEmotes()
         emoteSessionStart = Date()
         let ref = rtdb.reference(withPath: "emotes/\(lobbyId)")
@@ -215,7 +216,8 @@ final class MultiplayerService {
                 guard emoteDate > cutoff else { return }
             }
             let uid = snapshot.key
-            Task { @MainActor in onChange(uid, emoji) }
+            let emote = Emote.received(id: value["emote"] as? String, emoji: emoji)
+            Task { @MainActor in onChange(uid, emote) }
         }
 
         emoteAddedHandle = ref.observe(.childAdded, with: handler)

@@ -90,6 +90,8 @@ extension ProfileData {
         ],
         equippedGameboardID: nil,
         unlockedGameboards: [],
+        equippedEmotes: Emote.free,
+        unlockedEmotes: Emote.free,
         lockedGameboards: [
             Gameboard(id: "violet",  name: "Violet",  startColor: Color(hex: "#0D0B1A"), endColor: Color(hex: "#6F28BB")),
             Gameboard(id: "crimson", name: "Crimson", startColor: Color(hex: "#150A0A"), endColor: Color(hex: "#8C1515")),

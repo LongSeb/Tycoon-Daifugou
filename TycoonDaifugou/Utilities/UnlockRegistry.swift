@@ -1,7 +1,30 @@
 import SwiftUI
 
 enum UnlockRegistry {
-    static let all: [UnlockDefinition] = [
+    static let all: [UnlockDefinition] = cosmetics + customEmotes.map {
+        .init(level: $0.level, type: .emote($0.emote), displayName: "Emote: \($0.emote.name)")
+    }
+
+    /// Custom emotes, spread out so there's one to earn early on. `emoji` is what players on
+    /// versions before 1.2 see, and what shows if the image `imageName` is missing.
+    private static let customEmotes: [(level: Int, emote: Emote)] = [
+        (2, .init(id: "let_me_know", name: "Let Me Know", emoji: "😔", imageName: "EmoteLetMeKnow")),
+        (7, .init(id: "huh", name: "Huh?", emoji: "🤨", imageName: "EmoteHuh")),
+        (11, .init(id: "hehe_haha", name: "Hehe Haha", emoji: "🤪", imageName: "EmoteHeheHaha")),
+        (16, .init(id: "waa_waa", name: "Waa Waa", emoji: "🥺", imageName: "EmoteWaaWaa")),
+        (22, .init(id: "tongue_out", name: "Tongue Out", emoji: "😛", imageName: "EmoteTongueOut")),
+        (27, .init(id: "my_eyes", name: "My Eyes!", emoji: "😵", imageName: "EmoteMyEyes")),
+        (31, .init(id: "jolly", name: "Jolly", emoji: "😁", imageName: "EmoteJolly")),
+        (35, .init(id: "talk_to_the_hand", name: "Talk to the Hand", emoji: "✋", imageName: "EmoteTalkToTheHand")),
+        (39, .init(id: "ooga_booga", name: "Ooga Booga", emoji: "😳", imageName: "EmoteOogaBooga")),
+        (43, .init(id: "beat_up", name: "Beat Up", emoji: "👊", imageName: "EmoteBeatUp")),
+        (46, .init(id: "angry_cat", name: "Angry Cat", emoji: "😾", imageName: "EmoteAngryCat")),
+        (49, .init(id: "finger", name: "The Finger", emoji: "😠", imageName: "EmoteFinger")),
+    ]
+
+    static let emotes: [Emote] = Emote.free + customEmotes.map(\.emote)
+
+    private static let cosmetics: [UnlockDefinition] = [
         .init(level: 1,  type: .title("Commoner"),         displayName: "Title: Commoner"),
         .init(level: 2,  type: .title("The Joker"),        displayName: "Title: The Joker"),
         .init(level: 3,  type: .cardSkin(.init(

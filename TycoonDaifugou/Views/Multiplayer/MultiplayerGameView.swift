@@ -5,6 +5,7 @@ struct MultiplayerGameView: View {
     @Bindable var controller: MultiplayerGameController
     let onLeave: () -> Void
     var gameboard: Gameboard? = nil
+    var emotes: [Emote] = Emote.free
 
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var selectedPlayerPill: PlayerPillData? = nil
@@ -30,8 +31,6 @@ struct MultiplayerGameView: View {
     @State private var prevCurrentPlayerUID = ""
     @State private var showEmotePicker = false
     @State private var showLevelUpOverlay = false
-
-    private let availableEmotes = ["🤣", "🥰", "😐", "🔥", "👍", "👎"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -344,8 +343,8 @@ struct MultiplayerGameView: View {
             .strokeBorder(isActive ? Color.cardBlush.opacity(0.25) : Color.clear, lineWidth: 1.5)
         )
         .overlay(alignment: .bottomLeading) {
-            if let emoji = controller.activeEmotes[uid] {
-                emoteBubble(emoji)
+            if let emote = controller.activeEmotes[uid] {
+                emoteBubble(emote)
                     .padding(.leading, 8)
                     .padding(.bottom, 38)
                     .transition(.scale(scale: 0.5, anchor: .bottomLeading).combined(with: .opacity))
@@ -574,8 +573,8 @@ struct MultiplayerGameView: View {
                 Color.clear
                     .frame(height: 0)
                     .overlay(alignment: .bottomTrailing) {
-                        if let myEmoji = controller.activeEmotes[controller.myUID] {
-                            emoteBubble(myEmoji)
+                        if let myEmote = controller.activeEmotes[controller.myUID] {
+                            emoteBubble(myEmote)
                                 .transition(.scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
                                 .allowsHitTesting(false)
                         }
@@ -616,14 +615,14 @@ struct MultiplayerGameView: View {
                     .overlay(alignment: .topTrailing) {
                         if showEmotePicker {
                             HStack(spacing: 6) {
-                                ForEach(availableEmotes, id: \.self) { emoji in
+                                ForEach(emotes) { emote in
                                     Button {
-                                        controller.sendEmote(emoji)
+                                        controller.sendEmote(emote)
                                         withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                                             showEmotePicker = false
                                         }
                                     } label: {
-                                        Text(emoji).font(.system(size: 20))
+                                        EmoteView(emote: emote, size: 26)
                                             .frame(width: 32, height: 32)
                                             .background(Color.white.opacity(0.07))
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1271,9 +1270,8 @@ struct MultiplayerGameView: View {
 
     // MARK: - Emote bubble
 
-    private func emoteBubble(_ emoji: String) -> some View {
-        Text(emoji)
-            .font(.system(size: 30))
+    private func emoteBubble(_ emote: Emote) -> some View {
+        EmoteView(emote: emote, size: 40)
             .padding(8)
             .background(Color.tycoonSurface)
             .overlay(

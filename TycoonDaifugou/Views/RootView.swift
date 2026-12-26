@@ -1,4 +1,5 @@
 import FirebaseAuth
+import StoreKit
 import SwiftData
 import SwiftUI
 import TycoonDaifugouKit
@@ -12,6 +13,7 @@ struct RootView: View {
     @State private var dismissedBannerIDs: Set<String> = []
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     @Environment(SyncManager.self) private var syncManager
     @Environment(AuthService.self) private var authService
 
@@ -80,8 +82,14 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                NotificationService.cancelReminders()
                 Task { await syncManager.touchLastActive() }
+            } else if phase == .background {
+                Task { await NotificationService.scheduleReminders() }
             }
+        }
+        .onChange(of: coordinator.path) { _, path in
+            if path.isEmpty { Task { await promptAfterGame() } }
         }
         .sheet(isPresented: $showingFriends) {
             FriendsView(onJoinLobby: { inviteCode in
@@ -95,6 +103,23 @@ struct RootView: View {
                 coordinator.lobbyViewModel?.joinWithCode()
             })
             .environment(friendsVM)
+        }
+    }
+
+    /// Back on the home screen after a game: a quiet moment to ask for one thing at most.
+    private func promptAfterGame() async {
+        guard let store = coordinator.store, let justWon = store.takeLastOutcome() else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard coordinator.path.isEmpty, !store.showPrestigePrompt else { return }
+
+        let gamesPlayed = store.profile.gamesPlayedCount
+        if gamesPlayed >= NotificationService.gamesBeforeAsking, await NotificationService.canAskPermission() {
+            _ = await NotificationService.requestPermission()
+        } else if ReviewPrompt.shouldAsk(
+            justWon: justWon, gamesPlayed: gamesPlayed, lastAsked: ReviewPrompt.lastAsked
+        ) {
+            ReviewPrompt.lastAsked = Date()
+            requestReview()
         }
     }
 
@@ -277,7 +302,8 @@ struct RootView: View {
                 MultiplayerGameView(
                     controller: mpController,
                     onLeave: { coordinator.returnToOnlineMenu() },
-                    gameboard: coordinator.store?.profile.equippedGameboard
+                    gameboard: coordinator.store?.profile.equippedGameboard,
+                    emotes: coordinator.store?.profile.equippedEmotes ?? Emote.free
                 )
                 .environment(friendsVM)
                 .toolbar(.hidden, for: .navigationBar)
