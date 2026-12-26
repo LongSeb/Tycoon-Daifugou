@@ -4,7 +4,9 @@
 //
 // Plays real matches over HTTP exactly as the app does: sign up, lobby, ready, moves.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { test } from "node:test";
+import { promisify } from "node:util";
 
 const PROJECT = "tycooniosgame";
 const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1`;
@@ -63,6 +65,8 @@ async function readLobby(id) {
   const { fields } = await res.json();
   return {
     status: fields.status.stringValue,
+    maxPlayers: Number(fields.maxPlayers.integerValue),
+    hostUid: fields.hostUid.stringValue,
     players: (fields.players.arrayValue.values ?? []).map((v) => v.mapValue.fields.uid.stringValue),
   };
 }
@@ -369,4 +373,263 @@ test("a friendship needs a request its owner really sent", async () => {
   assert.equal(await commit(bob, request(`b_${id}`, bob, ann)), 200);
   assert.equal(await commit(bob, ...accept(`a_${id}`, ann, bob)), 200);
   assert.equal(await commit(ann, ...accept(`b_${id}`, bob, ann)), 200);
+});
+
+// ---------------------------------------------------------------------------
+// Quick Play matchmaking
+// ---------------------------------------------------------------------------
+
+const ADMIN = { "Content-Type": "application/json", Authorization: "Bearer owner" };
+
+/** Closes every lobby left by earlier tests, so a test starts with an empty queue. */
+async function emptyQueue() {
+  const { documents = [] } = await (await fetch(`${FIRESTORE}/lobbies?pageSize=300`, { headers: ADMIN })).json();
+  await Promise.all(documents.map(({ name }) => patchLobby(name.split("/").at(-1), { status: { stringValue: "cancelled" } })));
+}
+
+async function patchLobby(id, fields) {
+  const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join("&");
+  const res = await fetch(`${FIRESTORE}/lobbies/${id}?${mask}`, {
+    method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields }),
+  });
+  assert.equal(res.status, 200);
+}
+
+for (const [size, crowd] of [[2, 2], [3, 2], [4, 2], [4, 4], [2, 5], [4, 6], [4, 13]]) {
+  test(`${crowd} people tapping Quick Play for ${size} at once share as few rooms as possible`, async () => {
+    await emptyQueue();
+    const people = await Promise.all(Array.from({ length: crowd }, signUp));
+    const started = Date.now();
+    const joined = await Promise.all(people.map((p) => call(p, "joinQueue", { maxPlayers: size })));
+    // Calls that collide cost seconds each, so this shows they took turns instead.
+    assert.ok(Date.now() - started < 2500, `took ${Date.now() - started} ms`);
+    const ids = [...new Set(joined.map((j) => j.lobbyId))];
+    assert.equal(ids.length, Math.ceil(crowd / size));
+    const rooms = await Promise.all(ids.map(readLobby));
+    assert.ok(rooms.every((room) => room.players.length <= size), "a room is overfilled");
+    assert.deepEqual(rooms.flatMap((room) => room.players).sort(), people.map((p) => p.uid).sort());
+    people.forEach((p, i) => assert.ok(rooms[ids.indexOf(joined[i].lobbyId)].players.includes(p.uid)));
+    assert.equal(rooms.filter((room) => room.status === "full").length, Math.floor(crowd / size));
+  });
+}
+
+test("Quick Play works when a server died holding the turn", async () => {
+  await emptyQueue();
+  await fetch(rtdbUrl("matchmakingTurn"), {
+    method: "PUT", headers: ADMIN, body: JSON.stringify({ id: "dead", until: Date.now() + 60_000 }),
+  });
+  const people = await Promise.all([signUp(), signUp()]);
+  const joined = await Promise.all(people.map((p) => call(p, "joinQueue", { maxPlayers: 3 })));
+  assert.equal(joined[0].lobbyId, joined[1].lobbyId);
+  await fetch(rtdbUrl("matchmakingTurn"), { method: "DELETE", headers: ADMIN });
+});
+
+test("simultaneous Quick Play for different sizes stays apart", async () => {
+  await emptyQueue();
+  const people = await Promise.all(Array.from({ length: 6 }, signUp));
+  const joined = await Promise.all(people.map((p, i) => call(p, "joinQueue", { maxPlayers: 2 + (i % 3) })));
+  assert.equal(new Set(joined.map((j) => j.lobbyId)).size, 3);
+  for (const [i, { lobbyId }] of joined.entries()) {
+    assert.equal((await readLobby(lobbyId)).maxPlayers, 2 + (i % 3));
+  }
+});
+
+test("Quick Play gives a returning player their seat back, even in a full lobby", async () => {
+  await emptyQueue();
+  const [a, b] = await Promise.all([signUp(), signUp()]);
+  const { lobbyId } = await call(a, "joinQueue", { maxPlayers: 2 });
+  assert.equal((await call(b, "joinQueue", { maxPlayers: 2 })).lobbyId, lobbyId);
+  assert.equal((await call(a, "joinQueue", { maxPlayers: 2 })).lobbyId, lobbyId);
+  assert.equal((await readLobby(lobbyId)).players.length, 2);
+});
+
+test("Quick Play doesn't send anyone to a lobby that should have started long ago", async () => {
+  await emptyQueue();
+  const [a, b] = await Promise.all([signUp(), signUp()]);
+  const { lobbyId } = await call(a, "joinQueue", { maxPlayers: 2 });
+  await patchLobby(lobbyId, { lastJoinedAt: { integerValue: String(Date.now() - 181_000) } });
+  assert.notEqual((await call(b, "joinQueue", { maxPlayers: 2 })).lobbyId, lobbyId);
+  // Its player isn't taken for a ghost, though, and still has the seat.
+  assert.deepEqual((await readLobby(lobbyId)).players, [a.uid]);
+  assert.equal((await call(a, "joinQueue", { maxPlayers: 2 })).lobbyId, lobbyId);
+});
+
+// ---------------------------------------------------------------------------
+// Ghost players. `now` marks an app that reports presence (1.2 and later).
+// ---------------------------------------------------------------------------
+
+const now = { reportsPresence: true };
+
+/** Pretends a player was last heard from this long ago. */
+async function silentFor(player, seconds) {
+  const url = rtdbUrl(`presence/${player.uid}`);
+  const record = await (await fetch(url, { headers: ADMIN })).json();
+  assert.ok(record, "no presence was recorded");
+  await fetch(url, {
+    method: "PUT", headers: ADMIN,
+    body: JSON.stringify({ ...record, seenAt: Date.now() - seconds * 1000 }),
+  });
+}
+
+/** A private lobby. Each entry of `apps` is that player's extra request data: `now` or {}. */
+async function lobbyOf(apps, maxPlayers = apps.length) {
+  const players = await Promise.all(apps.map(signUp));
+  const { lobbyId, inviteCode } = await call(players[0], "createLobby", { maxPlayers, ...apps[0] });
+  for (const [i, p] of players.entries()) if (i > 0) await call(p, "joinWithCode", { inviteCode, ...apps[i] });
+  return { players, lobbyId, inviteCode };
+}
+
+test("a ghost who wasn't ready loses the seat when someone joins", async () => {
+  await emptyQueue();
+  const [ghost, waiting, late] = await Promise.all([signUp(), signUp(), signUp()]);
+  const { lobbyId } = await call(ghost, "joinQueue", { maxPlayers: 3, ...now });
+  await call(waiting, "joinQueue", { maxPlayers: 3 });
+  await silentFor(ghost, 31);
+  assert.equal((await call(late, "joinQueue", { maxPlayers: 3 })).lobbyId, lobbyId);
+  const lobby = await readLobby(lobbyId);
+  assert.deepEqual(lobby.players, [waiting.uid, late.uid]);
+  assert.equal(lobby.hostUid, waiting.uid);
+  assert.equal(lobby.status, "waiting");
+});
+
+test("a full private lobby with a ghost still lets a friend in", async () => {
+  const { players: [host, ghost], lobbyId, inviteCode } = await lobbyOf([{}, now]);
+  const friend = await signUp();
+  await assert.rejects(call(friend, "joinWithCode", { inviteCode }), { status: "NOT_FOUND" });
+  await silentFor(ghost, 31);
+  await call(friend, "joinWithCode", { inviteCode });
+  assert.deepEqual((await readLobby(lobbyId)).players, [host.uid, friend.uid]);
+});
+
+test("a ghost who was ready is dropped when the last player readies, not dealt in", async () => {
+  const { players: [a, b, ghost], lobbyId } = await lobbyOf([{}, {}, now]);
+  await call(ghost, "setReady", { lobbyId, ...now });
+  await call(a, "setReady", { lobbyId });
+  await silentFor(ghost, 31);
+  await call(b, "setReady", { lobbyId });
+  const lobby = await readLobby(lobbyId);
+  assert.equal(lobby.status, "waiting");
+  assert.deepEqual(lobby.players, [a.uid, b.uid]);
+  assert.equal(await readGame(lobbyId), null);
+});
+
+test("someone who vanished only seconds ago isn't dealt in either", async () => {
+  const { players: [alive, ghost], lobbyId } = await lobbyOf([now, now]);
+  await call(ghost, "setReady", { lobbyId, ...now });
+  await call(alive, "setReady", { lobbyId, ...now });
+  await call(alive, "keepSeat", { lobbyId });
+  assert.equal(await readGame(lobbyId), null, "dealt without hearing from everyone");
+  assert.equal((await readLobby(lobbyId)).players.length, 2, "evicted too early");
+  await silentFor(ghost, 31);
+  assert.deepEqual(await call(alive, "keepSeat", { lobbyId }), { seated: true });
+  assert.deepEqual((await readLobby(lobbyId)).players, [alive.uid]);
+  assert.deepEqual(await call(ghost, "keepSeat", { lobbyId }), { seated: false });
+});
+
+test("a match between reporting apps starts once everyone has confirmed", async () => {
+  const { players, lobbyId } = await lobbyOf([now, now, now, now]);
+  await Promise.all(players.map((p) => call(p, "setReady", { lobbyId, ...now })));
+  await Promise.all(players.map((p) => call(p, "keepSeat", { lobbyId })));
+  assert.equal((await readLobby(lobbyId)).status, "in_progress");
+  assertFinished(await playToEnd(lobbyId, players), 4);
+});
+
+test("filling with bots replaces a ghost, and a player who doesn't confirm", async () => {
+  await emptyQueue();
+  const [alive, gone, silent] = await Promise.all([signUp(), signUp(), signUp()]);
+  const { lobbyId } = await call(alive, "joinQueue", { maxPlayers: 4 });
+  await call(gone, "joinQueue", { maxPlayers: 4, ...now });
+  await call(silent, "joinQueue", { maxPlayers: 4, ...now });
+  await silentFor(gone, 31);
+  await silentFor(silent, 16);
+  await call(alive, "fillWithBots", { lobbyId });
+  assert.equal(await readGame(lobbyId), null);
+  let lobby = await readLobby(lobbyId);
+  assert.equal(lobby.players.length, 4);
+  assert.ok(!lobby.players.includes(gone.uid) && lobby.players.includes(silent.uid));
+
+  await silentFor(silent, 31);
+  await call(alive, "fillWithBots", { lobbyId });
+  lobby = await readLobby(lobbyId);
+  assert.equal(lobby.status, "in_progress");
+  assert.equal(lobby.players.length, 4);
+  assert.ok(!lobby.players.includes(silent.uid));
+  assertFinished(await playToEnd(lobbyId, [alive]), 4);
+});
+
+test("a player leaving while a match with bots waits to start doesn't stop it", async () => {
+  const { players: [alive, slow], lobbyId } = await lobbyOf([{}, now], 4);
+  await call(alive, "fillWithBots", { lobbyId });
+  assert.equal(await readGame(lobbyId), null);
+  await call(slow, "leaveLobby", { lobbyId });
+  const lobby = await readLobby(lobbyId);
+  assert.equal(lobby.status, "in_progress");
+  assert.equal(lobby.players.length, 4);
+  assert.ok(!lobby.players.includes(slow.uid));
+});
+
+test("a brief dropout keeps the seat", async () => {
+  const { players: [a, b], lobbyId } = await lobbyOf([now, now], 3);
+  await silentFor(b, 25);
+  await call(a, "keepSeat", { lobbyId });
+  assert.deepEqual(await call(b, "keepSeat", { lobbyId }), { seated: true });
+  await silentFor(a, 25);
+  await call(b, "setReady", { lobbyId, ...now });
+  assert.deepEqual((await readLobby(lobbyId)).players, [a.uid, b.uid]);
+});
+
+test("a host alone in a private room keeps it while away", async () => {
+  const { players: [host], lobbyId } = await lobbyOf([now], 2);
+  await silentFor(host, 120);
+  assert.deepEqual(await call(host, "keepSeat", { lobbyId }), { seated: true });
+  assert.deepEqual((await readLobby(lobbyId)).players, [host.uid]);
+});
+
+test("rejoining clears an old absence, also from an app that doesn't report", async () => {
+  for (const app of [now, {}]) {
+    const { players: [a, b], lobbyId, inviteCode } = await lobbyOf([{}, now], 3);
+    await silentFor(b, 60);
+    await call(b, "joinWithCode", { inviteCode, ...app });
+    await call(a, "setReady", { lobbyId });
+    assert.deepEqual((await readLobby(lobbyId)).players, [a.uid, b.uid]);
+  }
+});
+
+test("apps that don't report presence are never taken for ghosts", async () => {
+  const { players, lobbyId } = await lobbyOf([{}, {}]);
+  for (const p of players) {
+    assert.equal(await (await fetch(rtdbUrl(`presence/${p.uid}`), { headers: ADMIN })).json(), null);
+  }
+  await call(players[0], "setReady", { lobbyId });
+  await patchLobby(lobbyId, { createdAt: { timestampValue: new Date(Date.now() - 500_000).toISOString() } });
+  await call(players[1], "setReady", { lobbyId });
+  // Dealt within that same call, exactly as before.
+  assert.equal((await readLobby(lobbyId)).status, "in_progress");
+});
+
+test("the sweep frees a ghost's seat when nobody else is asking", { timeout: 90_000 }, async () => {
+  await emptyQueue();
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const { players: [a, ghost], lobbyId } = await lobbyOf([{}, now]);
+  await silentFor(ghost, 20);
+  // The emulator doesn't run scheduled functions. In a process of its own, because the
+  // Admin SDK's open connections would keep this one from ever exiting.
+  const sweep = promisify(execFile)(process.execPath, [
+    "-e", "require('./lib').sweepStaleLobbies.run({}).then(() => process.exit())",
+  ]);
+  await sleep(5000);
+  assert.equal((await readLobby(lobbyId)).players.length, 2, "evicted too early");
+  await sweep;
+  const lobby = await readLobby(lobbyId);
+  assert.deepEqual(lobby.players, [a.uid]);
+  assert.equal(lobby.status, "waiting");
+});
+
+test("nobody can read or write presence directly", async () => {
+  const me = await signUp();
+  await call(me, "createLobby", { maxPlayers: 2, ...now });
+  const path = `presence/${me.uid}`;
+  assert.equal((await readAs(me, path)).status, 401);
+  const res = await fetch(rtdbUrl(path, `&auth=${me.token}`), { method: "PUT", body: JSON.stringify({ seenAt: 1 }) });
+  assert.equal(res.status, 401);
 });

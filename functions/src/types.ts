@@ -41,6 +41,13 @@ export interface Lobby {
   maxPlayers: 2 | 3 | 4;
   createdAt: FirebaseFirestore.Timestamp;
   settings: Partial<LobbySettings>;
+  /** When someone last took a seat (ms). */
+  lastJoinedAt?: number;
+  /**
+   * Set (ms) once the match should start, until it does. Players whose app reports
+   * presence must be heard from after this moment before cards are dealt.
+   */
+  startingAt?: number | null;
 }
 
 // ---------------------------------------------------------------------------

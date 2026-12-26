@@ -1,5 +1,8 @@
 {
   "rules": {
+    "presence": {
+      ".indexOn": ["seenAt"]
+    },
     "games": {
       ".indexOn": ["public/updatedAt", "public/status"],
       "$lobbyId": {
