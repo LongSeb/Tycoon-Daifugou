@@ -182,6 +182,7 @@ struct RootView: View {
         ) {
             NavigationStack {
                 ProfileEditorView(
+                    title: "Set Your Username",
                     initialEmoji: coordinator.store?.profile.emoji ?? "😎",
                     initialUsername: coordinator.store?.profile.username ?? "TycoonPlayer",
                     currentLevel: coordinator.store?.profile.currentLevel ?? 1,
@@ -196,7 +197,6 @@ struct RootView: View {
                         return try await syncManager.claimAndUpdateProfile(emoji: emoji, newUsername: username, store: store)
                     }
                 )
-                .navigationTitle("Set Your Username")
                 .navigationBarTitleDisplayMode(.inline)
             }
         }

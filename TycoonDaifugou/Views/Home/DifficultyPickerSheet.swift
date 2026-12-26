@@ -23,12 +23,15 @@ struct DifficultyPickerSheet: View {
 
             VStack(spacing: 0) {
                 header
-                card
-                Spacer(minLength: 16)
+                ScrollView {
+                    card
+                        .padding(.bottom, 16)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents(isIPad ? [.large] : [.medium])
+        .presentationDetents(isIPad ? [.large] : [.custom(FittedHalfDetent.self)])
         .presentationDragIndicator(.visible)
     }
 
@@ -155,6 +158,13 @@ struct DifficultyPickerSheet: View {
                 ? "Maximum challenge. Card counting, 1-ply lookahead."
                 : "Reach Level 20 with 10 Hard wins to unlock."
         }
+    }
+}
+
+/// Half height, like `.medium`, but tall enough for all four rows on short screens.
+private struct FittedHalfDetent: CustomPresentationDetent {
+    static func height(in context: Context) -> CGFloat? {
+        min(max(context.maxDetentValue / 2, 430), context.maxDetentValue)
     }
 }
 

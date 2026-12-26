@@ -52,7 +52,7 @@ Tycoon-Daifugou/
 
 ### Prerequisites
 
-- macOS with Xcode 15.3+
+- macOS with Xcode 27
 - A GitHub account with access to this repo
 - Git configured with your name and email:
   ```bash
@@ -74,7 +74,7 @@ open TycoonDaifugou.xcworkspace
 ### Running the app
 
 1. Open the project in Xcode.
-2. Select an iPhone simulator (iPhone 15 or later recommended).
+2. Select an iPhone simulator.
 3. Press ⌘R.
 
 ### Running tests

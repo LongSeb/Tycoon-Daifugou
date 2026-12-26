@@ -191,8 +191,6 @@ struct HomeView: View {
                 hardModeWins: state.hardModeWins,
                 onSelect: { _ in onPlayTapped() }
             )
-            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium])
-            .presentationDragIndicator(.visible)
         }
     }
 
