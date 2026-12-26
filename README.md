@@ -86,7 +86,7 @@ In Xcode: ⌘U. From the command line:
 swift test --package-path Packages/TycoonDaifugouKit
 
 # Full suite, including app target
-xcodebuild test -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 15'
+xcodebuild test -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
 ## Contributing

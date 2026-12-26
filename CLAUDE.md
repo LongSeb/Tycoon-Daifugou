@@ -6,8 +6,8 @@ iOS card game app for playing Tycoon (also known as Daifugō / 大富豪), the J
 
 - `open TycoonDaifugou.xcworkspace` — open in Xcode (always the workspace, never the `.xcodeproj` directly)
 - `swift test --package-path Packages/TycoonDaifugouKit` — run engine tests from the CLI, no simulator needed (~1s). **Use this during engine development, not Xcode's test runner.**
-- `xcodebuild -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=latest' build` — build the app
-- `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=latest'` — run all tests including app-layer
+- `xcodebuild -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=latest' build` — build the app
+- `xcodebuild test -workspace TycoonDaifugou.xcworkspace -scheme TycoonDaifugou -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=latest'` — run all tests including app-layer
 - `swift-format format -i -r App/ Packages/TycoonDaifugouKit/Sources/` — auto-format all Swift files
 - `swiftlint` — lint check (also runs automatically via SPM plugin on every build)
 
