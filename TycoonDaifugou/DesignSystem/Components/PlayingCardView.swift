@@ -144,6 +144,10 @@ struct PlayingCardView: View {
                 shimmerPhase = skin?.id == "shiny_black" ? 2 : 1
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.spokenName)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : style == .hand ? .isButton : [])
+        .accessibilityIdentifier(style == .hand ? "hand-card" : "pile-card")
     }
 
     // MARK: - Foil

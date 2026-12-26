@@ -39,6 +39,10 @@ struct TycoonDaifugouApp: App {
         firestoreSettings.cacheSettings = PersistentCacheSettings(sizeBytes: NSNumber(value: 100 * 1024 * 1024))
         Firestore.firestore().settings = firestoreSettings
 
+        #if DEBUG
+        FirebaseEmulators.connectIfRequested()
+        #endif
+
         _authService = State(wrappedValue: AuthService())
         _syncManager = State(wrappedValue: SyncManager())
     }

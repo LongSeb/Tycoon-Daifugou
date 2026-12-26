@@ -109,12 +109,18 @@ final class MultiplayerService {
 
     // MARK: - RTDB game listener
 
-    func listenToGame(lobbyId: String, onChange: @escaping (RTDBGameState?) -> Void) {
+    /// `onFailure` receives a user-facing message when the server refuses the
+    /// subscription or sends a game this version of the app can't read.
+    func listenToGame(
+        lobbyId: String,
+        onChange: @escaping (RTDBGameState?) -> Void,
+        onFailure: @escaping (String) -> Void
+    ) {
         stopListeningToGame()
 
         let ref = rtdb.reference(withPath: "games/\(lobbyId)")
         gameRef = ref
-        gameObserverHandle = ref.observe(.value) { snapshot in
+        gameObserverHandle = ref.observe(.value, with: { snapshot in
             guard let value = snapshot.value, !(value is NSNull) else {
                 Task { @MainActor in onChange(nil) }
                 return
@@ -137,8 +143,16 @@ final class MultiplayerService {
             if let data = try? JSONSerialization.data(withJSONObject: root),
                let state = try? JSONDecoder().decode(RTDBGameState.self, from: data) {
                 Task { @MainActor in onChange(state) }
+            } else {
+                Task { @MainActor in
+                    onFailure("This game couldn't be loaded. Check the App Store for an update.")
+                }
             }
-        }
+        }, withCancel: { _ in
+            Task { @MainActor in
+                onFailure("Lost access to this game. Leave and try again.")
+            }
+        })
     }
 
     func stopListeningToGame() {
@@ -191,7 +205,9 @@ final class MultiplayerService {
     /// Pass nil to clear presence (on leave / game starts).
     func setActiveLobby(uid: String, inviteCode: String?) {
         let value: Any = inviteCode.map { $0 as Any } ?? FieldValue.delete()
-        playersCollection.document(uid).setData(["activeInviteCode": value], merge: true)
+        // updateData, not setData: this must never create a player document on its own,
+        // because a document without a profile can't be synced.
+        playersCollection.document(uid).updateData(["activeInviteCode": value])
     }
 
     func stopListeningToEmotes() {

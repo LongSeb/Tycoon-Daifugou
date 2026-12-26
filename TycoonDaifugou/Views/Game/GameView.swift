@@ -74,6 +74,7 @@ struct GameView: View {
                     fanHand
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fitTableToScreen()
 
                 RulesDrawer(isPresented: $showRules)
                     .zIndex(10)
@@ -732,6 +733,7 @@ struct GameView: View {
                         .background(Color.white.opacity(0.06))
                         .clipShape(Circle())
                 }
+                .accessibilityLabel("Quit game")
             }
             Text("Tycoon Daifugō")
                 .font(.custom("Fraunces-9ptBlackItalic", size: 17))
@@ -923,6 +925,7 @@ struct GameView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(Color.tycoonBlack)
                         }
+                        .accessibilityLabel("Play selected cards")
                         .frame(width: 54, height: 54)
                         .background(playButtonEnabled ? Color.cardBlush : Color.cardBlush.opacity(0.25))
                         .clipShape(Circle())
@@ -968,6 +971,8 @@ struct GameView: View {
                     .foregroundStyle(Color.textPrimary)
             }
         }
+        .lineLimit(1)
+        .fixedSize()
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Color.tycoonSurface)

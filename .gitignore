@@ -49,6 +49,10 @@ Package.resolved
 # but ignore nested ones from sub-packages
 !/Package.resolved
 
+# Keep the workspace's Package.resolved: it pins Firebase 12.19.3 (earlier versions
+# crash Release builds in HTTPSCallable.call())
+!/TycoonDaifugou.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
 # ==============================================================================
 # CocoaPods (we don't use it, but just in case)
 # ==============================================================================

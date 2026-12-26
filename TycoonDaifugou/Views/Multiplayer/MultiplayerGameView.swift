@@ -51,6 +51,7 @@ struct MultiplayerGameView: View {
                     fanHand
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fitTableToScreen()
                 .allowsHitTesting(!state.isFinished)
 
                 revolutionOverlay
@@ -105,6 +106,8 @@ struct MultiplayerGameView: View {
                 let skin = controller.skin(for: uid)
                 pileTopSkin = skin
                 trickSkinHistory.append(skin)
+            } else if newIndex == nil {
+                trickSkinHistory = []
             }
         }
         .onChange(of: controller.state?.revolutionEventCount) { old, new in
@@ -198,6 +201,7 @@ struct MultiplayerGameView: View {
                     .background(Color.white.opacity(0.06))
                     .clipShape(Circle())
             }
+            .accessibilityLabel("Leave game")
             Text("Tycoon Daifugō")
                 .font(.custom("Fraunces-9ptBlackItalic", size: 17))
                 .foregroundStyle(Color.white.opacity(0.6))
@@ -520,6 +524,8 @@ struct MultiplayerGameView: View {
                             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: myCardCount)
                     }
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(Color.tycoonSurface)
@@ -550,14 +556,14 @@ struct MultiplayerGameView: View {
 
                 Button("PASS") { Task { await controller.submitPass() } }
                     .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
-                    .foregroundStyle(isMyTurn ? Color.textPrimary : Color.textTertiary)
+                    .foregroundStyle(controller.canPass ? Color.textPrimary : Color.textTertiary)
                     .tracking(1)
                     .frame(height: 46)
                     .padding(.horizontal, 22)
                     .background(Color.white.opacity(0.05))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
                     .clipShape(Capsule())
-                    .disabled(!isMyTurn || controller.isSubmitting)
+                    .disabled(!controller.canPass)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: state.isRevolutionActive)
@@ -606,6 +612,7 @@ struct MultiplayerGameView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Emotes")
                     .overlay(alignment: .topTrailing) {
                         if showEmotePicker {
                             HStack(spacing: 6) {
@@ -645,6 +652,7 @@ struct MultiplayerGameView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(Color.tycoonBlack)
                         }
+                        .accessibilityLabel("Play selected cards")
                         .frame(width: 54, height: 54)
                         .background(playButtonEnabled ? Color.cardBlush : Color.cardBlush.opacity(0.25))
                         .clipShape(Circle())
@@ -912,7 +920,9 @@ struct MultiplayerGameView: View {
     private var gameOverOverlay: some View {
         ZStack {
             Color.tycoonBlack.opacity(0.92).ignoresSafeArea()
-            VStack(spacing: 24) {
+            VStack(spacing: 16) {
+                ScrollView {
+                VStack(spacing: 24) {
                     Text("Game Over")
                         .font(.custom("Fraunces-9ptBlackItalic", size: 52))
                         .foregroundStyle(Color.textPrimary)
@@ -1018,6 +1028,11 @@ struct MultiplayerGameView: View {
                     if let stats = controller.gameEndStats {
                         xpResultCard(stats: stats)
                     }
+
+                }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(.top)
 
                     Button(action: onLeave) {
                         Text("Return Home")
@@ -1178,7 +1193,14 @@ struct MultiplayerGameView: View {
             Text("Connecting to game…")
                 .font(.tycoonCaption)
                 .foregroundStyle(Color.textSecondary)
+            Button("Leave") {
+                Task { await controller.abandon() }
+                onLeave()
+            }
+            .font(.tycoonCaption)
+            .foregroundStyle(Color.textTertiary)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Trick change handler
@@ -1206,7 +1228,7 @@ struct MultiplayerGameView: View {
         Task {
             try? await Task.sleep(nanoseconds: 150_000_000)
             withAnimation(.easeOut(duration: 0.25)) { pileExitAnimating = true }
-            if !isEightStop {
+            if !isEightStop && !isThreeSpadeReversal {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showTrickWinnerOverlay = true }
                 try? await Task.sleep(nanoseconds: 1_300_000_000)
                 withAnimation(.easeOut(duration: 0.3)) { showTrickWinnerOverlay = false }
@@ -1216,7 +1238,6 @@ struct MultiplayerGameView: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             pileExitCards = []
             pileExitAnimating = false
-            trickSkinHistory = []
         }
     }
 

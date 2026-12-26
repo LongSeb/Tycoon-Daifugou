@@ -1,4 +1,5 @@
 import FirebaseFirestore
+import FirebaseFunctions
 import Foundation
 import TycoonDaifugouKit
 
@@ -67,6 +68,7 @@ struct RTDBGameState: Codable {
     var settings: LobbySettings?
     var status: String
     var updatedAt: Double
+    var moveCount: Int?
 
     var roundResults: [String: [String: Int]]?
     var abandonedBy: String?
@@ -163,6 +165,7 @@ struct MultiplayerEndStats {
     let revolutionCount: Int
     let eightStopCount: Int
     let threeSpadeCount: Int
+    let jokerCount: Int
     let roundFinishPositions: [Int]
     let comebackCount: Int
     let comebackOpportunities: Int
@@ -184,6 +187,30 @@ enum MultiplayerError: LocalizedError {
         switch self {
         case .unexpectedResponse: return "Unexpected server response."
         case .notAuthenticated:   return "You must be signed in to play online."
+        }
+    }
+
+    /// Player-facing text for a failed online request. Returns nil when there is
+    /// nothing worth interrupting the player for: `aborted` means the game had
+    /// already moved on, and the live listener is about to show the new state.
+    static func message(for error: Error) -> String? {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return "No connection. Check your internet and try again."
+        }
+        guard nsError.domain == FunctionsErrorDomain,
+              let code = FunctionsErrorCode(rawValue: nsError.code)
+        else { return error.localizedDescription }
+
+        switch code {
+        case .aborted:
+            return nil
+        case .internal, .unavailable, .deadlineExceeded, .unknown:
+            return "Online play isn't available right now. Please try again in a few minutes."
+        case .unauthenticated:
+            return MultiplayerError.notAuthenticated.errorDescription
+        default:
+            return error.localizedDescription
         }
     }
 }

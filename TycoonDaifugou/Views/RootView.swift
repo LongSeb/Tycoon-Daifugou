@@ -1,4 +1,5 @@
 import FirebaseAuth
+import SwiftData
 import SwiftUI
 import TycoonDaifugouKit
 
@@ -73,6 +74,10 @@ struct RootView: View {
                 friendsVM.start(uid: uid, username: profile.username, emoji: profile.emoji, level: profile.currentLevel)
             }
         }
+        .onChange(of: coordinator.store.map { FriendIdentity(profile: $0.profile) }) { _, identity in
+            guard let identity else { return }
+            friendsVM.updateIdentity(username: identity.username, emoji: identity.emoji, level: identity.level)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await syncManager.touchLastActive() }
@@ -96,7 +101,7 @@ struct RootView: View {
     private var tabRoot: some View {
         ZStack(alignment: .bottom) {
             // Lobby invite banner — shown at top when a friend sends an invite
-            if let invite = friendsVM.pendingLobbyInvites.first(where: { !dismissedBannerIDs.contains($0.id) }) {
+            if let invite = friendsVM.inboxInvites.first(where: { !dismissedBannerIDs.contains($0.id) }) {
                 VStack {
                     LobbyInviteBanner(
                         invite: invite,
@@ -279,6 +284,19 @@ struct RootView: View {
                 .navigationBarBackButtonHidden(true)
             }
         }
+    }
+}
+
+/// The parts of the profile friends get to see.
+private struct FriendIdentity: Equatable {
+    let username: String
+    let emoji: String
+    let level: Int
+
+    init(profile: PlayerProfile) {
+        username = profile.username
+        emoji = profile.emoji
+        level = profile.currentLevel
     }
 }
 

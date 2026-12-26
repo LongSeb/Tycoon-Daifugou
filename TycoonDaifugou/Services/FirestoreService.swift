@@ -148,19 +148,24 @@ final class FirestoreService {
     /// on a new account / a wiped account).
     func fetchPlayer(uid: String) async throws -> CloudPlayerSnapshot? {
         let doc = try await playerDoc(uid).getDocument()
-        guard doc.exists else { return nil }
+        // Older versions could leave a document holding only `lastActive` or an invite
+        // code. That isn't a profile, so treat it as missing and let sync recreate it.
+        guard doc.exists, doc.get("username") != nil else { return nil }
         return try doc.data(as: CloudPlayerSnapshot.self)
     }
 
     /// Writes (or overwrites) the player document. Adds a server timestamp under
     /// `updatedAt` so we can debug staleness later without touching the snapshot type.
     func writePlayer(uid: String, snapshot: CloudPlayerSnapshot) async throws {
-        try playerDoc(uid).setData(from: snapshot, merge: false) { _ in }
-        try await playerDoc(uid).setData(["updatedAt": FieldValue.serverTimestamp(), "lastActive": FieldValue.serverTimestamp()], merge: true)
+        var data = try Firestore.Encoder().encode(snapshot)
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        data["lastActive"] = FieldValue.serverTimestamp()
+        try await playerDoc(uid).setData(data)
     }
 
     func touchLastActive(uid: String) async {
-        try? await playerDoc(uid).setData(["lastActive": FieldValue.serverTimestamp()], merge: true)
+        // updateData fails on a missing document, which is what we want for new accounts.
+        try? await playerDoc(uid).updateData(["lastActive": FieldValue.serverTimestamp()])
     }
 
     /// Creates the player document only if it doesn't already exist (new device,
@@ -182,7 +187,8 @@ final class FirestoreService {
             .order(by: "date", descending: true)
             .limit(to: limit)
             .getDocuments()
-        return try snapshot.documents.compactMap { try $0.data(as: CloudGameSnapshot.self) }
+        // One unreadable record shouldn't block the whole sync.
+        return snapshot.documents.compactMap { try? $0.data(as: CloudGameSnapshot.self) }
     }
 
     /// Writes a single game document keyed by its UUID — idempotent on retries.
@@ -237,18 +243,33 @@ final class FirestoreService {
 
     // MARK: Account deletion
 
-    /// Deletes the player document and every doc in the `games` subcollection.
+    /// Deletes everything stored about the player: games, friendships on both sides,
+    /// friend requests, invites, the username reservation and the player document.
     /// Must be called while the user is still authenticated — security rules
     /// require `request.auth.uid == uid` for all writes.
     func deletePlayerData(uid: String) async throws {
-        let games = try await gamesCollection(uid).getDocuments()
-        for chunk in games.documents.chunked(into: 400) {
+        let player = try await playerDoc(uid).getDocument()
+        let friends = try await friendsCollection(uid).getDocuments().documents
+        let requests = db.collection("friendRequests")
+
+        var references = try await gamesCollection(uid).getDocuments().documents.map(\.reference)
+        references += try await playerDoc(uid).collection("lobbyInvites").getDocuments().documents.map(\.reference)
+        references += try await requests.whereField("fromUid", isEqualTo: uid).getDocuments().documents.map(\.reference)
+        references += try await requests.whereField("toUid", isEqualTo: uid).getDocuments().documents.map(\.reference)
+        references += friends.map(\.reference)
+        references += friends.map { friendsCollection($0.documentID).document(uid) }
+
+        for chunk in references.chunked(into: 400) {
             let batch = db.batch()
-            for doc in chunk {
-                batch.deleteDocument(doc.reference)
-            }
+            chunk.forEach { batch.deleteDocument($0) }
             try await batch.commit()
         }
+
+        if let username = player.get("username") as? String, !username.isEmpty,
+           try await usernameDoc(username).getDocument().get("uid") as? String == uid {
+            try await releaseUsername(username)
+        }
+        // Last, so a failure part-way through can be retried.
         try await playerDoc(uid).delete()
     }
 }

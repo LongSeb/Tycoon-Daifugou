@@ -12,7 +12,6 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.foilEffectsEnabled) private var foilEffectsEnabled: Bool = true
     @AppStorage("auth.guestModeEnabled") private var guestModeEnabled: Bool = false
     @Environment(AuthService.self) private var authService
-    @Environment(SyncManager.self) private var syncManager
 
     @State private var showRules = false
     @State private var showTutorial = false
@@ -24,8 +23,11 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 topBar
-                settingsCard
-                Spacer()
+                ScrollView {
+                    settingsCard
+                        .padding(.bottom, 24)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
 
             RulesDrawer(isPresented: $showRules)
@@ -57,20 +59,32 @@ struct SettingsView: View {
         }
         .alert("Delete account?", isPresented: $showDeleteAccountConfirm) {
             Button("Delete", role: .destructive) {
-                Task {
-                    // Order matters: wipe cloud while still authed (rules require it),
-                    // then delete the auth user, then clear local SwiftData.
-                    try? await syncManager.deleteCloudData()
-                    await authService.deleteAccount()
-                    if !authService.isAuthenticated {
-                        store?.wipeAllLocalData()
-                        guestModeEnabled = false
-                    }
-                }
+                deleteAccount()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This permanently deletes your account and all save data — stats, history, unlocks, and titles. This can't be undone.")
+        }
+        .alert("Account problem", isPresented: Binding(
+            get: { authService.authError != nil },
+            set: { if !$0 { authService.clearError() } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(authService.authError ?? "")
+        }
+    }
+
+    /// The auth service re-authenticates first and only then erases cloud data, so
+    /// backing out leaves everything intact. Local data goes once the account is gone.
+    private func deleteAccount() {
+        Task {
+            await authService.deleteAccount()
+            if !authService.isAuthenticated {
+                store?.wipeAllLocalData()
+                SyncManager.forgetSyncedAccount()
+                guestModeEnabled = false
+            }
         }
     }
 
@@ -143,7 +157,7 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             divider
-            Button(action: {}) {
+            ShareLink(item: Self.appStoreURL) {
                 HStack {
                     Text("Share the app")
                         .font(.settingsRowTitle)
@@ -246,14 +260,7 @@ struct SettingsView: View {
                 Button(action: {
                     if authService.hasAppleProvider {
                         // Re-auth sheet acts as confirmation for Apple accounts.
-                        Task {
-                            try? await syncManager.deleteCloudData()
-                            await authService.deleteAccount()
-                            if !authService.isAuthenticated {
-                                store?.wipeAllLocalData()
-                                guestModeEnabled = false
-                            }
-                        }
+                        deleteAccount()
                     } else {
                         showDeleteAccountConfirm = true
                     }
@@ -399,8 +406,6 @@ struct SettingsView: View {
 
     // MARK: - Apple re-auth sheet
 
-    // MARK: - Apple re-auth sheet
-
     private var appleReAuthSheet: some View {
         ZStack {
             Color.tycoonBlack.ignoresSafeArea()
@@ -447,6 +452,8 @@ struct SettingsView: View {
     }
 
     // MARK: - Helpers
+
+    private static let appStoreURL = "https://apps.apple.com/app/id6766662214"
 
     private var appVersion: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
