@@ -128,15 +128,18 @@ jobs:
       - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
-      # Boots while the caches restore and the app builds, so the tests don't wait for it.
-      - name: Boot simulator
+      # Only picked here and booted right before the tests: a booting simulator starves
+      # this small runner, slowing the cache restore and the build.
+      - name: Pick simulator and cache key
         run: |
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
           udid=$(xcrun simctl list devices available -j | jq -r --arg os "iOS-${sdk//./-}" \
             'first(.devices | to_entries[] | select(.key | endswith($os)) | .value[] | select(.name == "iPhone 18 Pro") | .udid)')
           [[ -n "$udid" ]] || { echo "::error::No iPhone 18 Pro simulator for iOS $sdk"; exit 1; }
-          xcrun simctl boot "$udid"
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          # Not hashFiles(): it has timed out on this runner (120 s limit) for this one file.
+          packages=$(shasum -a 256 TycoonDaifugou.xcworkspace/xcshareddata/swiftpm/Package.resolved | cut -d' ' -f1)
+          echo "PACKAGES_HASH=$packages" >> "$GITHUB_ENV"
           sysctl -n hw.ncpu hw.memsize
       # Xcode's compilation cache is keyed on file contents, so unlike build products it
       # still hits after a fresh checkout has given every file a new modification date.
@@ -149,7 +152,7 @@ jobs:
             build/SourcePackages/checkouts
             build/SourcePackages/workspace-state.json
             build/DerivedData/CompilationCache.noindex
-          key: app-xcode${{ env.XCODE }}-${{ hashFiles('TycoonDaifugou.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: app-xcode${{ env.XCODE }}-${{ env.PACKAGES_HASH }}
       - name: Build app
         run: |
           xcodebuild build-for-testing \
@@ -181,6 +184,7 @@ jobs:
       # no baseline, and a launch screenshot repeated for every appearance and orientation.
       - name: Run app tests
         run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b
           xcodebuild test-without-building \
             -xctestrun "$DERIVED_DATA"/Build/Products/*.xctestrun \
             -destination "id=$SIMULATOR" \
