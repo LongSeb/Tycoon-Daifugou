@@ -18,6 +18,11 @@ struct SettingsView: View {
     @State private var showSignOutConfirm = false
     @State private var showDeleteAccountConfirm = false
     @State private var deletePassword = ""
+    @State private var remindersOn = false
+    @State private var showNotificationsBlocked = false
+    @AppStorage(AppSettings.Key.remindersEnabled) private var remindersEnabled: Bool = true
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -37,6 +42,19 @@ struct SettingsView: View {
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showRules)
         .preferredColorScheme(.dark)
+        // Permission can change in the Settings app while this screen is open.
+        .task(id: scenePhase) {
+            let isAllowed = await NotificationService.isAllowed()
+            remindersOn = remindersEnabled && isAllowed
+        }
+        .alert("Notifications are off", isPresented: $showNotificationsBlocked) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Allow notifications for Tycoon in Settings to get reminders.")
+        }
         .sheet(isPresented: $showTutorial) {
             TutorialView(isReplay: true)
         }
@@ -98,6 +116,17 @@ struct SettingsView: View {
         }
     }
 
+    private func setReminders(_ isOn: Bool) {
+        remindersEnabled = isOn
+        remindersOn = isOn
+        guard isOn else { return }
+        Task {
+            guard await !NotificationService.requestPermission() else { return }
+            remindersOn = false
+            showNotificationsBlocked = true
+        }
+    }
+
     // MARK: - Top Bar
 
     private var topBar: some View {
@@ -148,6 +177,12 @@ struct SettingsView: View {
                 title: "Card effects",
                 subtitle: "Toggle the holographic effects for some cards.",
                 isOn: $foilEffectsEnabled
+            )
+            divider
+            toggleRow(
+                title: "Reminders",
+                subtitle: "A nudge to play when you've been away.",
+                isOn: Binding(get: { remindersOn }, set: { setReminders($0) })
             )
             divider
             Link(destination: URL(string: "mailto:tycoon@tothecosmos.com")!) {

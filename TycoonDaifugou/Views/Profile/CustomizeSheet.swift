@@ -7,11 +7,12 @@ struct CustomizeSheet: View {
     let onSkinSelect: (CardSkin) -> Void
     let onTitleSelect: (String) -> Void
     let onGameboardSelect: (String?) -> Void
+    let onEmotesChange: ([Emote]) -> Void
 
     @State private var showingSkinPicker = false
     @State private var showingTitlePicker = false
     @State private var showingGameboardPicker = false
-    @State private var showingEmoteAlert = false
+    @State private var showingEmotePicker = false
 
     private var equippedSkinName: String {
         profile.unlockedSkins.first { $0.id == profile.equippedSkinID }?.name ?? "Classic"
@@ -54,11 +55,10 @@ struct CustomizeSheet: View {
                     }
                     categoryCell(
                         icon: "face.smiling",
-                        title: "Emote",
-                        subtitle: "Coming soon",
-                        isLocked: true
+                        title: "Emotes",
+                        subtitle: "\(profile.unlockedEmotes.count) unlocked"
                     ) {
-                        showingEmoteAlert = true
+                        showingEmotePicker = true
                     }
                 }
                 .padding(.horizontal, 16)
@@ -99,10 +99,14 @@ struct CustomizeSheet: View {
             .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
             .presentationDragIndicator(.hidden)
         }
-        .alert("Coming Soon!", isPresented: $showingEmoteAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Emote customization is coming in a future update.")
+        .sheet(isPresented: $showingEmotePicker) {
+            EmotePickerSheet(
+                equipped: profile.equippedEmotes,
+                unlocked: profile.unlockedEmotes,
+                onChange: onEmotesChange
+            )
+            .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
     }
 
@@ -129,22 +133,21 @@ struct CustomizeSheet: View {
         icon: String,
         title: String,
         subtitle: String,
-        isLocked: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(isLocked ? Color.textTertiary : Color.textSecondary)
+                    .foregroundStyle(Color.textSecondary)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.custom("InstrumentSans-Regular", size: 13).weight(.semibold))
-                        .foregroundStyle(isLocked ? Color.textTertiary : Color.textPrimary)
+                        .foregroundStyle(Color.textPrimary)
                     Text(subtitle)
                         .font(.custom("InstrumentSans-Regular", size: 11))
-                        .foregroundStyle(isLocked ? Color.textTertiary.opacity(0.5) : Color.tycoonMint)
+                        .foregroundStyle(Color.tycoonMint)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
@@ -155,13 +158,12 @@ struct CustomizeSheet: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(isLocked ? 0.04 : 0.08),
+                        Color.white.opacity(0.08),
                         lineWidth: 1
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(isLocked)
     }
 }

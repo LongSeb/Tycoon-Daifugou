@@ -5,6 +5,8 @@ struct MultiplayerGameView: View {
     @Bindable var controller: MultiplayerGameController
     let onLeave: () -> Void
     var gameboard: Gameboard? = nil
+    var emotes: [Emote] = Emote.free
+    var legacyUnlockLevel = 0
 
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var selectedPlayerPill: PlayerPillData? = nil
@@ -30,8 +32,6 @@ struct MultiplayerGameView: View {
     @State private var prevCurrentPlayerUID = ""
     @State private var showEmotePicker = false
     @State private var showLevelUpOverlay = false
-
-    private let availableEmotes = ["🤣", "🥰", "😐", "🔥", "👍", "👎"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -344,8 +344,8 @@ struct MultiplayerGameView: View {
             .strokeBorder(isActive ? Color.cardBlush.opacity(0.25) : Color.clear, lineWidth: 1.5)
         )
         .overlay(alignment: .bottomLeading) {
-            if let emoji = controller.activeEmotes[uid] {
-                emoteBubble(emoji)
+            if let emote = controller.activeEmotes[uid] {
+                emoteBubble(emote)
                     .padding(.leading, 8)
                     .padding(.bottom, 38)
                     .transition(.scale(scale: 0.5, anchor: .bottomLeading).combined(with: .opacity))
@@ -574,8 +574,8 @@ struct MultiplayerGameView: View {
                 Color.clear
                     .frame(height: 0)
                     .overlay(alignment: .bottomTrailing) {
-                        if let myEmoji = controller.activeEmotes[controller.myUID] {
-                            emoteBubble(myEmoji)
+                        if let myEmote = controller.activeEmotes[controller.myUID] {
+                            emoteBubble(myEmote)
                                 .transition(.scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
                                 .allowsHitTesting(false)
                         }
@@ -616,14 +616,14 @@ struct MultiplayerGameView: View {
                     .overlay(alignment: .topTrailing) {
                         if showEmotePicker {
                             HStack(spacing: 6) {
-                                ForEach(availableEmotes, id: \.self) { emoji in
+                                ForEach(emotes) { emote in
                                     Button {
-                                        controller.sendEmote(emoji)
+                                        controller.sendEmote(emote)
                                         withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                                             showEmotePicker = false
                                         }
                                     } label: {
-                                        Text(emoji).font(.system(size: 20))
+                                        EmoteView(emote: emote, size: 26)
                                             .frame(width: 32, height: 32)
                                             .background(Color.white.opacity(0.07))
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1052,7 +1052,7 @@ struct MultiplayerGameView: View {
             if showLevelUpOverlay, let stats = controller.gameEndStats {
                 let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
                 let level = LevelCalculator.level(forTotalXP: xpAfter)
-                let unlocks = UnlockRegistry.unlocks(forLevel: level)
+                let unlocks = UnlockRegistry.unlocks(forLevel: level, legacyLevel: legacyUnlockLevel)
                 if !unlocks.isEmpty {
                     LevelUpOverlay(level: level, unlocks: unlocks, onDismiss: {
                         withAnimation(.easeInOut(duration: 0.3)) { showLevelUpOverlay = false }
@@ -1068,7 +1068,7 @@ struct MultiplayerGameView: View {
                 let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
                 let level = LevelCalculator.level(forTotalXP: xpAfter)
                 let levelBefore = LevelCalculator.level(forTotalXP: controller.xpBeforeGame)
-                if level > levelBefore && !UnlockRegistry.unlocks(forLevel: level).isEmpty {
+                if level > levelBefore && !UnlockRegistry.unlocks(forLevel: level, legacyLevel: legacyUnlockLevel).isEmpty {
                     Task {
                         try? await Task.sleep(nanoseconds: 1_200_000_000)
                         withAnimation(.easeIn(duration: 0.3)) { showLevelUpOverlay = true }
@@ -1271,9 +1271,8 @@ struct MultiplayerGameView: View {
 
     // MARK: - Emote bubble
 
-    private func emoteBubble(_ emoji: String) -> some View {
-        Text(emoji)
-            .font(.system(size: 30))
+    private func emoteBubble(_ emote: Emote) -> some View {
+        EmoteView(emote: emote, size: 40)
             .padding(8)
             .background(Color.tycoonSurface)
             .overlay(

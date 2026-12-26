@@ -86,6 +86,11 @@ struct LevelUpOverlay: View {
                 .font(.ruleTitle)
                 .foregroundStyle(Color.textPrimary)
             Spacer()
+            if def.isAlreadyOwned {
+                Text("Already yours")
+                    .font(.ruleCaption)
+                    .foregroundStyle(Color.textTertiary)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -116,6 +121,8 @@ struct LevelUpOverlay: View {
         case .gameboard(let board):
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(board.gradient)
+        case .emote(let emote):
+            EmoteView(emote: emote, size: 28)
         case .featureGate:
             Image(systemName: "chart.bar.fill")
                 .font(.system(size: 14))

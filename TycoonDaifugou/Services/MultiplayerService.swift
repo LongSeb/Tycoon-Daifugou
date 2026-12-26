@@ -33,7 +33,7 @@ final class MultiplayerService {
     // MARK: - Callable functions
 
     func createLobby(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> (lobbyId: String, inviteCode: String) {
-        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
+        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion, "reportsPresence": true]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("createLobby").call(params)
@@ -45,7 +45,7 @@ final class MultiplayerService {
     }
 
     func joinWithCode(_ code: String, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
-        var params: [String: Any] = ["inviteCode": code, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
+        var params: [String: Any] = ["inviteCode": code, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion, "reportsPresence": true]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinWithCode").call(params)
@@ -56,7 +56,7 @@ final class MultiplayerService {
     }
 
     func joinQueue(maxPlayers: Int, displayName: String, emoji: String, title: String, borderID: String?, skinID: String?) async throws -> String {
-        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion]
+        var params: [String: Any] = ["maxPlayers": maxPlayers, "displayName": displayName, "emoji": emoji, "title": title, "protocol": Self.protocolVersion, "reportsPresence": true]
         if let borderID { params["borderID"] = borderID }
         if let skinID { params["equippedSkinID"] = skinID }
         let result = try await functions.httpsCallable("joinQueue").call(params)
@@ -67,7 +67,16 @@ final class MultiplayerService {
     }
 
     func setReady(lobbyId: String) async throws {
-        _ = try await functions.httpsCallable("setReady").call(["lobbyId": lobbyId])
+        _ = try await functions.httpsCallable("setReady").call(["lobbyId": lobbyId, "reportsPresence": true])
+    }
+
+    /// Tells the server this player is still in the waiting room. Returns false once the
+    /// seat is gone.
+    func keepSeat(lobbyId: String) async throws -> Bool {
+        let result = try await functions.httpsCallable("keepSeat").call(["lobbyId": lobbyId])
+        guard let data = result.data as? [String: Any], let seated = data["seated"] as? Bool
+        else { throw MultiplayerError.unexpectedResponse }
+        return seated
     }
 
     func submitAction(lobbyId: String, action: MultiplayerAction) async throws {
@@ -78,7 +87,7 @@ final class MultiplayerService {
     }
 
     func fillWithBots(lobbyId: String) async throws {
-        _ = try await functions.httpsCallable("fillWithBots").call(["lobbyId": lobbyId])
+        _ = try await functions.httpsCallable("fillWithBots").call(["lobbyId": lobbyId, "reportsPresence": true])
     }
 
     func leaveLobby(lobbyId: String) async throws {
@@ -194,12 +203,13 @@ final class MultiplayerService {
 
     // MARK: - Emote RTDB
 
-    func sendEmote(lobbyId: String, uid: String, emoji: String) {
-        let data: [String: Any] = ["emoji": emoji, "ts": Date().timeIntervalSince1970 * 1000]
+    func sendEmote(lobbyId: String, uid: String, emote: Emote) {
+        // Versions before 1.2 ignore "emote" and show the emoji.
+        let data: [String: Any] = ["emoji": emote.emoji, "emote": emote.id, "ts": Date().timeIntervalSince1970 * 1000]
         rtdb.reference(withPath: "emotes/\(lobbyId)/\(uid)").setValue(data)
     }
 
-    func listenToEmotes(lobbyId: String, onChange: @escaping (String, String) -> Void) {
+    func listenToEmotes(lobbyId: String, onChange: @escaping (String, Emote) -> Void) {
         stopListeningToEmotes()
         emoteSessionStart = Date()
         let ref = rtdb.reference(withPath: "emotes/\(lobbyId)")
@@ -215,7 +225,8 @@ final class MultiplayerService {
                 guard emoteDate > cutoff else { return }
             }
             let uid = snapshot.key
-            Task { @MainActor in onChange(uid, emoji) }
+            let emote = Emote.received(id: value["emote"] as? String, emoji: emoji)
+            Task { @MainActor in onChange(uid, emote) }
         }
 
         emoteAddedHandle = ref.observe(.childAdded, with: handler)

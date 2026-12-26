@@ -9,7 +9,7 @@ final class MultiplayerGameController {
     private(set) var selectedCards: Set<String> = []
     private(set) var isSubmitting: Bool = false
     private(set) var error: String?
-    private(set) var activeEmotes: [String: String] = [:]
+    private(set) var activeEmotes: [String: Emote] = [:]
 
     // MARK: - Inter-round results
 
@@ -146,8 +146,8 @@ final class MultiplayerGameController {
             onChange: { [weak self] in self?.receive($0) },
             onFailure: { [weak self] in self?.listeningFailed($0) }
         )
-        service.listenToEmotes(lobbyId: lobbyId) { [weak self] uid, emoji in
-            self?.showEmote(uid: uid, emoji: emoji)
+        service.listenToEmotes(lobbyId: lobbyId) { [weak self] uid, emote in
+            self?.showEmote(uid: uid, emote: emote)
         }
     }
 
@@ -247,12 +247,12 @@ final class MultiplayerGameController {
         service.stopListeningToEmotes()
     }
 
-    func sendEmote(_ emoji: String) {
-        service.sendEmote(lobbyId: lobbyId, uid: myUID, emoji: emoji)
+    func sendEmote(_ emote: Emote) {
+        service.sendEmote(lobbyId: lobbyId, uid: myUID, emote: emote)
     }
 
-    private func showEmote(uid: String, emoji: String) {
-        activeEmotes[uid] = emoji
+    private func showEmote(uid: String, emote: Emote) {
+        activeEmotes[uid] = emote
         emoteClearTasks[uid]?.cancel()
         emoteClearTasks[uid] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)

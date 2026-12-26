@@ -7,6 +7,7 @@ import TycoonDaifugouKit
 @MainActor
 final class GameRecordStore {
     private let context: ModelContext
+    private let defaults: UserDefaults
     private(set) var records: [GameRecord] = []
     private(set) var profile: PlayerProfile
 
@@ -27,11 +28,33 @@ final class GameRecordStore {
     // while keeping the feature discoverable across sessions.
     private var hasSeenPrestigePromptThisSession = false
 
-    init(context: ModelContext) {
+    init(context: ModelContext, defaults: UserDefaults = .standard) {
         self.context = context
+        self.defaults = defaults
         self.profile = Self.fetchOrCreateProfile(context: context)
         self.records = Self.fetchAllRecords(context: context)
+        if profile.legacyUnlockLevel == nil { keepUnlocksFromBefore12() }
+    }
 
+    // MARK: - 1.2 unlock rebalance
+
+    /// Emotes an existing player already qualified for when they first opened 1.2.
+    private(set) var emotesToAnnounce: [Emote] = []
+
+    private static let emotesAnnouncedKey = "emotes.announced"
+
+    func dismissEmoteAnnouncement() {
+        emotesToAnnounce = []
+        defaults.set(true, forKey: Self.emotesAnnouncedKey)
+    }
+
+    /// For a profile last saved by an older version. Its level was reached under the old
+    /// unlock list, so remember it: that's what everything earned from that list depends on.
+    private func keepUnlocksFromBefore12() {
+        profile.legacyUnlockLevel = profile.unlockLevel
+        try? context.save()
+        guard !defaults.bool(forKey: Self.emotesAnnouncedKey) else { return }
+        emotesToAnnounce = profile.unlockedEmotes.filter { !Emote.free.contains($0) }
     }
 
     // MARK: - Profile
@@ -67,6 +90,12 @@ final class GameRecordStore {
         profileDidChange?()
     }
 
+    func updateEquippedEmotes(_ emotes: [Emote]) {
+        profile.equippedEmoteIDs = emotes.map(\.id)
+        try? context.save()
+        profileDidChange?()
+    }
+
     func resetForSignOut() {
         profile.username = "TycoonPlayer"
         try? context.save()
@@ -86,6 +115,7 @@ final class GameRecordStore {
     /// `syncedIDs` are the games already stored in that account's cloud; anything
     /// else was played as a guest afterwards and stays, to be claimed by the new account.
     func removePreviousAccountData(syncedIDs: Set<UUID>) {
+        let legacyLevel = profile.legacyUnlockLevel ?? 0
         for record in records where syncedIDs.contains(record.id) {
             context.delete(record)
         }
@@ -109,6 +139,7 @@ final class GameRecordStore {
         profile.totalXP = min(profile.totalXP, LevelCalculator.prestigeThresholdXP)
         profile.currentLevel = LevelCalculator.level(forTotalXP: profile.totalXP)
         profile.highestLevelEver = profile.currentLevel
+        profile.legacyUnlockLevel = min(legacyLevel, profile.currentLevel)
         try? context.save()
     }
 
@@ -128,6 +159,7 @@ final class GameRecordStore {
         profile.equippedSkinID = snapshot.equippedSkinID
         profile.equippedBorderID = snapshot.equippedBorderID
         profile.equippedGameboardID = snapshot.equippedGameboardID
+        profile.equippedEmoteIDs = snapshot.equippedEmoteIDs ?? []
         profile.hasPrestigeBadge = snapshot.hasPrestigeBadge
         profile.hardModeWins = snapshot.hardModeWins
         profile.prestigeLevel = snapshot.prestigeLevel
@@ -152,6 +184,9 @@ final class GameRecordStore {
         profile.totalRoundsPlayed = snapshot.totalRoundsPlayed
         // Fall back to the cloud's currentLevel when the field is absent (old documents).
         profile.highestLevelEver = snapshot.highestLevelEver ?? snapshot.currentLevel
+        profile.legacyUnlockLevel = snapshot.legacyUnlockLevel
+        // Last saved by an older version, so all of its progress was made under the old list.
+        if snapshot.legacyUnlockLevel == nil { keepUnlocksFromBefore12() }
         try? context.save()
     }
 
@@ -189,6 +224,15 @@ final class GameRecordStore {
     // MARK: - Save
 
     private(set) var pendingLevelUpUnlocks: [UnlockDefinition]? = nil
+
+    /// Whether the game just saved was a win. Nil once `takeLastOutcome` has read it.
+    private var lastOutcomeWasWin: Bool?
+
+    /// Hands over the result of a game finished since the last call, if there was one.
+    func takeLastOutcome() -> Bool? {
+        defer { lastOutcomeWasWin = nil }
+        return lastOutcomeWasWin
+    }
 
     func clearLevelUpUnlocks() {
         pendingLevelUpUnlocks = nil
@@ -312,7 +356,9 @@ final class GameRecordStore {
 
         // Level-up unlock notification
         if profile.currentLevel > levelBefore {
-            let unlocks = UnlockRegistry.unlocks(forLevel: profile.currentLevel)
+            let unlocks = UnlockRegistry.unlocks(
+                forLevel: profile.currentLevel, legacyLevel: profile.legacyUnlockLevel ?? 0
+            )
             pendingLevelUpUnlocks = unlocks.isEmpty ? nil : unlocks
         } else {
             pendingLevelUpUnlocks = nil
@@ -347,6 +393,7 @@ final class GameRecordStore {
             }
         }
 
+        lastOutcomeWasWin = isWin(record)
         try? context.save()
         records = Self.fetchAllRecords(context: context)
         return record
@@ -412,7 +459,9 @@ final class GameRecordStore {
         }
 
         if profile.currentLevel > levelBefore {
-            let unlocks = UnlockRegistry.unlocks(forLevel: profile.currentLevel)
+            let unlocks = UnlockRegistry.unlocks(
+                forLevel: profile.currentLevel, legacyLevel: profile.legacyUnlockLevel ?? 0
+            )
             pendingLevelUpUnlocks = unlocks.isEmpty ? nil : unlocks
         } else {
             pendingLevelUpUnlocks = nil
@@ -436,6 +485,7 @@ final class GameRecordStore {
             if endStats.wasThreeRoundSweep { profile.sweepsAchieved += 1 }
         }
 
+        lastOutcomeWasWin = isWin(record)
         try? context.save()
         records = Self.fetchAllRecords(context: context)
         return record
@@ -500,7 +550,7 @@ final class GameRecordStore {
         let memberSince = formatter.string(from: profile.memberSince)
 
         let futureUnlocks = UnlockRegistry.all
-            .filter { $0.level > currentLevel }
+            .filter { $0.level > currentLevel && !$0.wasEarned(byLegacyLevel: profile.legacyUnlockLevel ?? 0) }
             .sorted { $0.level < $1.level }
             .prefix(4)
 
@@ -600,6 +650,8 @@ final class GameRecordStore {
             }(),
             equippedGameboardID: profile.equippedGameboardID,
             unlockedGameboards: profile.unlockedGameboards,
+            equippedEmotes: profile.equippedEmotes,
+            unlockedEmotes: profile.unlockedEmotes,
             lockedGameboards: {
                 let unlockedIDs = Set(profile.unlockedGameboards.map(\.id))
                 return UnlockRegistry.all.compactMap {
@@ -731,6 +783,7 @@ final class GameRecordStore {
         case .cardSkin:      return .lock
         case .profileBorder: return .star
         case .gameboard:     return .star
+        case .emote:         return .star
         case .featureGate:   return .chart
         case .prestigeBadge: return .badge
         }

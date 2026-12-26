@@ -240,6 +240,8 @@ final class SyncManager {
             equippedSkinID: p.equippedSkinID,
             equippedBorderID: p.equippedBorderID,
             equippedGameboardID: p.equippedGameboardID,
+            equippedEmoteIDs: p.equippedEmoteIDs,
+            legacyUnlockLevel: p.legacyUnlockLevel,
             hasPrestigeBadge: p.hasPrestigeBadge,
             hardModeWins: p.hardModeWins,
             prestigeLevel: p.prestigeLevel,

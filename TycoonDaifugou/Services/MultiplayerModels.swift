@@ -33,6 +33,8 @@ struct Lobby: Codable {
     var maxPlayers: Int
     var settings: LobbySettings?
     var createdAt: Timestamp?
+    /// Set (ms) while the server waits for everyone to confirm before it deals.
+    var startingAt: Double?
 
     var createdDate: Date? { createdAt?.dateValue() }
 }

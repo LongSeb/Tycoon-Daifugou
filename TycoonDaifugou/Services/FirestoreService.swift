@@ -19,6 +19,9 @@ struct CloudPlayerSnapshot: Codable, Sendable {
     var equippedSkinID: String
     var equippedBorderID: String?
     var equippedGameboardID: String?
+    // Optional for backward compatibility: documents from before 1.2 don't have it.
+    var equippedEmoteIDs: [String]?
+    var legacyUnlockLevel: Int?
     var hasPrestigeBadge: Bool
     var hardModeWins: Int
     var prestigeLevel: Int
