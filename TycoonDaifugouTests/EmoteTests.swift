@@ -1,5 +1,6 @@
 import SwiftData
 import Testing
+import UIKit
 @testable import TycoonDaifugou
 
 @Suite("Emotes")
@@ -42,6 +43,14 @@ struct EmoteTests {
         #expect(profile.unlockedEmotes.count == 6)
         profile.highestLevelEver = 50
         #expect(profile.unlockedEmotes.count == 18)
+    }
+
+    @Test("every custom emote has its artwork")
+    func artwork() {
+        for emote in UnlockRegistry.emotes {
+            guard let imageName = emote.imageName else { continue }
+            #expect(UIImage(named: imageName) != nil, "\(imageName) is missing")
+        }
     }
 
     @Test("emotes from other app versions still show something")

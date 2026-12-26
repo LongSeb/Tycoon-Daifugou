@@ -16,7 +16,7 @@ enum UnlockRegistry {
         (27, .init(id: "my_eyes", name: "My Eyes!", emoji: "😵", imageName: "EmoteMyEyes")),
         (31, .init(id: "jolly", name: "Jolly", emoji: "😁", imageName: "EmoteJolly")),
         (35, .init(id: "talk_to_the_hand", name: "Talk to the Hand", emoji: "✋", imageName: "EmoteTalkToTheHand")),
-        (39, .init(id: "ooga_booga", name: "Ooga Booga", emoji: "😳", imageName: "EmoteOogaBooga")),
+        (39, .init(id: "whoa", name: "Whoa", emoji: "😳", imageName: "EmoteWhoa")),
         (43, .init(id: "beat_up", name: "Beat Up", emoji: "👊", imageName: "EmoteBeatUp")),
         (46, .init(id: "angry_cat", name: "Angry Cat", emoji: "😾", imageName: "EmoteAngryCat")),
         (49, .init(id: "finger", name: "The Finger", emoji: "😠", imageName: "EmoteFinger")),
