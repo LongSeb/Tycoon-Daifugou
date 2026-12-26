@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @Observable
 @MainActor
@@ -35,6 +36,10 @@ final class LobbyViewModel {
     private var searchTask: Task<Void, Never>?
     private var autoFillTask: Task<Void, Never>?
     private var leaveTask: Task<Void, Never>?
+    private var keepSeatTask: Task<Void, Never>?
+    /// True once the lobby has listed me, so that missing from it means I lost the seat.
+    private var hasSeenMySeat = false
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     let myUID: String?
     let playerDisplayName: String
     let playerEmoji: String
@@ -182,7 +187,77 @@ final class LobbyViewModel {
     }
 
     private func observeLobby(_ id: String) {
-        service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.currentLobby = lobby }
+        hasSeenMySeat = false
+        service.listenToLobby(lobbyId: id) { [weak self] lobby in self?.receive(lobby, for: id) }
+        startKeepingSeat(id)
+    }
+
+    func receive(_ lobby: Lobby?, for id: String) {
+        guard lobbyId == id else { return }
+        if let lobby, let myUID {
+            guard lobby.players.contains(where: { $0.uid == myUID }) else {
+                // Without having been listed yet, this is an outdated copy from the cache.
+                if hasSeenMySeat { loseSeat() }
+                return
+            }
+            hasSeenMySeat = true
+        }
+        let isStarting = lobby?.startingAt != nil && lobby?.startingAt != currentLobby?.startingAt
+        currentLobby = lobby
+        // The server deals once it has heard from everyone, so don't make them wait.
+        if isStarting, lobby?.status != "in_progress" { startKeepingSeat(id) }
+    }
+
+    // MARK: - Keeping the seat
+
+    /// The server gives away the seat of a player it hasn't heard from for 30 seconds.
+    private func startKeepingSeat(_ id: String) {
+        keepSeatTask?.cancel()
+        keepSeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.lobbyId == id, self.currentLobby?.status != "in_progress" else { return }
+                var pause = Duration.seconds(10)
+                do {
+                    let seated = try await self.service.keepSeat(lobbyId: id)
+                    guard !Task.isCancelled, self.lobbyId == id else { return }
+                    if !seated {
+                        self.loseSeat()
+                        return
+                    }
+                } catch {
+                    pause = .seconds(3)
+                }
+                try? await Task.sleep(for: pause)
+            }
+        }
+    }
+
+    /// iOS suspends an app within seconds of leaving it. Asking for more time (about 30
+    /// seconds) keeps the seat through a quick trip to another app, say to send the code.
+    func didEnterBackground() {
+        guard isInLobby, currentLobby?.status != "in_progress", backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Keep lobby seat") { [weak self] in
+            self?.endBackgroundTask()
+        }
+    }
+
+    func didBecomeActive() {
+        endBackgroundTask()
+        if let id = lobbyId, currentLobby?.status != "in_progress" { startKeepingSeat(id) }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    /// The server gave my seat away while I was out of reach.
+    private func loseSeat() {
+        // An invite code still works, so offer the way back.
+        let rejoin = currentLobby?.inviteCode.map { "Join again with code \($0)." } ?? "Join again to find a new match."
+        cleanupLocally()
+        phase = .error("You were away for a while, so your seat was given up. \(rejoin)")
     }
 
     private func advertiseLobby(inviteCode: String) {
@@ -204,6 +279,9 @@ final class LobbyViewModel {
         searchTask?.cancel()
         autoFillTask?.cancel()
         autoFillTask = nil
+        keepSeatTask?.cancel()
+        keepSeatTask = nil
+        endBackgroundTask()
         service.stopListeningToLobby()
         clearLobbyPresence()
         currentLobby = nil

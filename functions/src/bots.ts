@@ -2,64 +2,10 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onValueWritten } from "firebase-functions/v2/database";
 import { getFirestore } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
-import type { CardString, GameAction, Lobby, LobbyPlayer, RTDBGameState } from "./types";
+import type { CardString, GameAction, Lobby, RTDBGameState } from "./types";
 import { readGame, unpack } from "./store";
+import { fillSeats, isOpen, reportSeen, settleLobby } from "./seats";
 import { startGame, applyPass, applyPlay, buildDeck, cardRankStr, cardStrength, effectiveStrength } from "./game";
-
-// ---------------------------------------------------------------------------
-// Bot identity pool
-// ---------------------------------------------------------------------------
-
-const BOT_NAMES = [
-  "mighty_26", "parker_designs", "pixel32_", "caseycreates", "acepulse",
-  "epicgamer218", "artisticjohn82", "tycoon_master2", "itsdaniel", "VelvetStorm",
-  "casper_the_dev", "solace_mover", "Uptolate", "ontheroad274", "quilted_fox",
-  "cosmictoast", "shadowspark750", "Realnewyorker", "westcoastbaddie", "logansmith2005",
-  "dylan_garcia76", "midnightmug", "breezy_k341", "hayden_garcia88", "Elephantlover12",
-  "softball23", "snowball18", "finn-vibe24", "basecamp901", "vinny_d",
-  "fennec", "Apiwarrior101",
-];
-
-const BOT_EMOJIS = [
-  "🦊", "🐺", "🦁", "🐯", "🦅", "🐉", "🦄", "🎭", "🃏", "⚡",
-  "🔥", "💎", "🌙", "🎯", "🏆", "🌊", "🎪", "🎲", "🦝", "🐼",
-];
-
-function randomBotUID(): string {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let uid = "bot_";
-  for (let i = 0; i < 12; i++) {
-    uid += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return uid;
-}
-
-function shuffleArray<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function generateBots(count: number, existingNames: Set<string>): LobbyPlayer[] {
-  const available = shuffleArray(BOT_NAMES.filter((n) => !existingNames.has(n)));
-  const emojiPool = shuffleArray([...BOT_EMOJIS]);
-  const bots: LobbyPlayer[] = [];
-
-  for (let i = 0; i < count; i++) {
-    bots.push({
-      uid: randomBotUID(),
-      displayName: available[i % available.length] ?? `Player${i + 2}`,
-      ready: true,
-      emoji: emojiPool[i % emojiPool.length] ?? "🎴",
-      isBot: true,
-    });
-  }
-
-  return bots;
-}
 
 // ---------------------------------------------------------------------------
 // fillWithBots — callable: fill remaining lobby slots with bot players
@@ -73,47 +19,25 @@ export const fillWithBots = onCall(async (request) => {
   if (!lobbyId) throw new HttpsError("invalid-argument", "lobbyId is required");
 
   const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
-  let finalLobby: Lobby | null = null;
+  await reportSeen(uid, lobbyId, request.data);
 
-  // Phase 1 — add bots to the players array but keep status unchanged.
-  // We must NOT flip to "in_progress" here because the RTDB game state
-  // hasn't been written yet.  Clients watch status == "in_progress" to
-  // transition into the game view and immediately attach an RTDB listener;
-  // if we flip status before RTDB is ready they see a nil state forever.
-  await getFirestore().runTransaction(async (tx) => {
+  // Only the seats change here, never the status to "in_progress": clients open the game
+  // as soon as they see that, so the RTDB state has to exist first. startGame does both.
+  const ready = await getFirestore().runTransaction(async (tx) => {
     const doc = await tx.get(lobbyRef);
     if (!doc.exists) throw new HttpsError("not-found", "Lobby not found");
 
     const lobby = doc.data() as Lobby;
-
-    if (lobby.status !== "waiting" && lobby.status !== "full") return;
-    if (!lobby.players.find((p) => p.uid === uid)) {
+    if (!isOpen(lobby)) return null;
+    if (!lobby.players.some((p) => p.uid === uid)) {
       throw new HttpsError("permission-denied", "You are not in this lobby");
     }
-
-    if (lobby.players.some((p) => p.isBot)) {
-      // An earlier attempt added the bots but may have died before starting the game.
-      // Both phases below are idempotent, so finish the job.
-      finalLobby = lobby;
-      return;
-    }
-
-    const slotsNeeded = lobby.maxPlayers - lobby.players.length;
-    if (slotsNeeded <= 0) return;
-
-    const existingNames = new Set(lobby.players.map((p) => p.displayName));
-    const bots = generateBots(slotsNeeded, existingNames);
-    const updatedPlayers = [...lobby.players, ...bots];
-
-    tx.update(lobbyRef, { players: updatedPlayers });
-    finalLobby = { ...lobby, players: updatedPlayers };
+    // If the bots are already in, an earlier attempt died before starting the game or is
+    // waiting for a player to confirm. Everything below is idempotent, so just go again.
+    return settleLobby(tx, lobbyRef, lobby, { presentUid: uid, change: fillSeats(lobby) });
   });
 
-  if (!finalLobby) return { ok: true };
-
-  // Phase 2 — deal, then flip Firestore to "in_progress" so the iOS listener
-  // finds data immediately.
-  await startGame(lobbyRef, finalLobby);
+  if (ready) await startGame(lobbyRef, ready);
 
   return { ok: true };
 });

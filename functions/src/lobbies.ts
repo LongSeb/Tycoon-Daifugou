@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { getDatabase } from "firebase-admin/database";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import type { DocumentReference } from "firebase-admin/firestore";
 import type { Lobby, LobbyPlayer } from "./types";
 import { startGame } from "./game";
+import { forgetSeen, isOpen, markSeen, reportSeen, settleLobby, takeSeat } from "./seats";
 
 // ---------------------------------------------------------------------------
 // createLobby — host a private match and receive an invite code
@@ -26,10 +28,12 @@ export const createLobby = onCall(async (request) => {
     maxPlayers: parseMaxPlayers(request.data.maxPlayers),
     createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
     settings: request.data.settings ?? {},
+    lastJoinedAt: Date.now(),
   };
 
   const ref = getFirestore().collection("lobbies").doc();
   await ref.set(lobby);
+  await reportSeen(uid, ref.id, request.data);
   return { lobbyId: ref.id, inviteCode };
 });
 
@@ -50,10 +54,11 @@ export const joinWithCode = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "inviteCode is required");
   }
 
+  // Full lobbies too: one of the seats may belong to someone who is gone.
   const snap = await getFirestore()
     .collection("lobbies")
     .where("inviteCode", "==", inviteCode.trim().toUpperCase())
-    .where("status", "==", "waiting")
+    .where("status", "in", ["waiting", "full"])
     .limit(1)
     .get();
 
@@ -62,15 +67,58 @@ export const joinWithCode = onCall(async (request) => {
   }
 
   const lobbyRef = snap.docs[0].ref;
-  if (!(await tryJoin(lobbyRef, me))) {
+  await forgetSeen(uid);
+  const joined = await getFirestore().runTransaction(async (tx) => {
+    const lobby = (await tx.get(lobbyRef)).data() as Lobby | undefined;
+    return lobby ? takeSeat(tx, lobbyRef, lobby, me) : false;
+  });
+  if (!joined) {
     throw new HttpsError("not-found", "Lobby is full or no longer open");
   }
+  await reportSeen(uid, lobbyRef.id, request.data);
   return { lobbyId: lobbyRef.id };
 });
 
 // ---------------------------------------------------------------------------
 // joinQueue — random matchmaking (joins an open lobby or creates a new one)
 // ---------------------------------------------------------------------------
+
+// Quick Play apps start their match with bots at most 2m30s after joining (plus retries),
+// so a lobby nobody has joined for this long is one whose players are away. They keep
+// their seats, but nobody new is sent there.
+const QUEUE_STALE_MS = 3 * 60 * 1000;
+const QUEUE_CANDIDATES = 50;
+const TURN_MS = 3000;
+const QUEUE_MAX_ATTEMPTS = 20;
+
+/**
+ * Runs `work` when no other call is running theirs, on any server.
+ *
+ * This only saves time. Firestore transactions that collide are retried after a second or
+ * more, and whoever tapped Quick Play is looking at a spinner. So nobody waits long for a
+ * turn: if a server died holding it, the transaction alone still keeps things correct.
+ */
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const ref = getDatabase().ref("/matchmakingTurn");
+  const id = randomUUID();
+  const deadline = Date.now() + TURN_MS;
+  const takeTurn = async () =>
+    (
+      await ref.transaction((turn: { id: string; until: number } | null) =>
+        turn && turn.until > Date.now() ? undefined : { id, until: Date.now() + TURN_MS }
+      )
+    ).committed;
+  while (!(await takeTurn()) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 30 + Math.random() * 40));
+  }
+  try {
+    return await work();
+  } finally {
+    // The first run sees an empty cache, not the stored value; null makes it look again.
+    await ref.transaction((turn) => (turn === null || turn.id === id ? null : undefined));
+  }
+}
+
 export const joinQueue = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Must be signed in");
@@ -80,37 +128,66 @@ export const joinQueue = onCall(async (request) => {
   const uid = request.auth.uid;
   const me = await loadLobbyPlayer(uid, request.data);
   const maxPlayers = parseMaxPlayers(request.data.maxPlayers);
+  await forgetSeen(uid);
 
-  const snap = await getFirestore()
-    .collection("lobbies")
-    .where("matchType", "==", "random")
-    .where("status", "==", "waiting")
-    .where("maxPlayers", "==", maxPlayers)
-    .limit(10)
-    .get();
+  const db = getFirestore();
+  const lobbies = db.collection("lobbies");
+  const queue = lobbies.where("matchType", "==", "random").where("maxPlayers", "==", maxPlayers);
+  const isMine = (doc: FirebaseFirestore.DocumentSnapshot) =>
+    (doc.data() as Lobby).players.some((p) => p.uid === uid);
 
-  // Prefer a lobby we're already queued in, then take the first one with a free seat.
-  const candidates = [...snap.docs].sort((a, b) => {
-    const isMine = (doc: typeof a) => (doc.data() as Lobby).players.some((p) => p.uid === uid);
-    return Number(isMine(b)) - Number(isMine(a));
-  });
-  for (const doc of candidates) {
-    if (await tryJoin(doc.ref, me)) return { lobbyId: doc.ref.id };
-  }
+  // Someone who still has a seat gets it back, even in a full lobby. A second seat
+  // elsewhere would leave the first one to a player who never shows up.
+  const seated = (await queue.where("status", "in", ["waiting", "full"]).get()).docs.find(isMine);
 
-  const lobby: Lobby = {
-    status: "waiting",
-    matchType: "random",
-    inviteCode: null,
-    hostUid: uid,
-    players: [me],
-    maxPlayers,
-    createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
-    settings: {},
-  };
-  const lobbyRef = getFirestore().collection("lobbies").doc();
-  await lobbyRef.set(lobby);
-  return { lobbyId: lobbyRef.id };
+  // Everyone looking for a room of this size reads and writes the same document, so these
+  // transactions happen one after another. Otherwise players who arrive together all find
+  // nothing open and each get a room of their own.
+  const turnRef = db.collection("matchmaking").doc(`random_${maxPlayers}`);
+
+  const findSeat = () => db.runTransaction(
+    async (tx) => {
+      if (seated) {
+        const lobby = (await tx.get(seated.ref)).data() as Lobby | undefined;
+        if (lobby?.players.some((p) => p.uid === uid) && (await takeSeat(tx, seated.ref, lobby, me))) {
+          return seated.id;
+        }
+      }
+
+      await tx.get(turnRef);
+      const open = await tx.get(queue.where("status", "==", "waiting").limit(QUEUE_CANDIDATES));
+      tx.set(turnRef, { updatedAt: FieldValue.serverTimestamp() });
+
+      const cutoff = Date.now() - QUEUE_STALE_MS;
+      const candidates = [...open.docs].sort((a, b) => Number(isMine(b)) - Number(isMine(a)));
+      for (const doc of candidates) {
+        const lobby = doc.data() as Lobby;
+        const lastJoinedAt = lobby.lastJoinedAt ?? lobby.createdAt.toMillis();
+        if (!isMine(doc) && lastJoinedAt < cutoff) continue;
+        if (await takeSeat(tx, doc.ref, lobby, me)) return doc.id;
+      }
+
+      const lobby: Lobby = {
+        status: "waiting",
+        matchType: "random",
+        inviteCode: null,
+        hostUid: uid,
+        players: [me],
+        maxPlayers,
+        createdAt: FieldValue.serverTimestamp() as FirebaseFirestore.Timestamp,
+        settings: {},
+        lastJoinedAt: Date.now(),
+      };
+      const lobbyRef = lobbies.doc();
+      tx.set(lobbyRef, lobby);
+      return lobbyRef.id;
+    },
+    { maxAttempts: QUEUE_MAX_ATTEMPTS }
+  );
+  const lobbyId = await inTurn(findSeat);
+
+  await reportSeen(uid, lobbyId, request.data);
+  return { lobbyId };
 });
 
 // ---------------------------------------------------------------------------
@@ -130,12 +207,12 @@ export const setReady = onCall(async (request) => {
 
   const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
 
+  await reportSeen(uid, lobbyId, request.data);
+
   // Use a transaction so concurrent ready-taps from two players don't race.
   // Without a transaction both reads can see the other player as ready=false,
   // neither computes allReady=true, and the game never starts.
-  let readyLobby: Lobby | null = null;
-
-  await getFirestore().runTransaction(async (tx) => {
+  const ready = await getFirestore().runTransaction(async (tx) => {
     const doc = await tx.get(lobbyRef);
 
     if (!doc.exists) {
@@ -148,32 +225,58 @@ export const setReady = onCall(async (request) => {
       throw new HttpsError("permission-denied", "You are not in this lobby");
     }
 
-    if (lobby.status !== "waiting" && lobby.status !== "full") {
+    if (!isOpen(lobby)) {
       throw new HttpsError(
         "failed-precondition",
         "Lobby is not accepting ready confirmations"
       );
     }
 
-    const updatedPlayers = lobby.players.map((p) =>
-      p.uid === uid ? { ...p, ready: true } : p
-    );
-
-    const lobbyFull = updatedPlayers.length >= lobby.maxPlayers;
-    const allReady = lobbyFull && updatedPlayers.every((p) => p.ready);
-
-    tx.update(lobbyRef, { players: updatedPlayers });
-    // Assigned on every attempt: Firestore may re-run this callback on contention.
-    readyLobby = allReady ? { ...lobby, players: updatedPlayers } : null;
+    return settleLobby(tx, lobbyRef, lobby, {
+      presentUid: uid,
+      change: (players) => players.map((p) => (p.uid === uid ? { ...p, ready: true } : p)),
+    });
   });
 
   // Deal first, announce second: clients open the game as soon as they see "in_progress",
   // so the RTDB state has to exist by then. If dealing fails the lobby stays open for a retry.
-  if (readyLobby) {
-    await startGame(lobbyRef, readyLobby);
-  }
+  if (ready) await startGame(lobbyRef, ready);
 
   return { ok: true };
+});
+
+// ---------------------------------------------------------------------------
+// keepSeat — called every few seconds by an app in the waiting room, and right away when
+// the match is about to start. `seated` is false once the seat is gone.
+//
+// Apps up to 1.1.2 don't call this. They are always taken to be there.
+// ---------------------------------------------------------------------------
+export const keepSeat = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Must be signed in");
+  }
+
+  const uid = request.auth.uid;
+  const lobbyId: unknown = request.data?.lobbyId;
+
+  if (typeof lobbyId !== "string" || !lobbyId || lobbyId.includes("/")) {
+    throw new HttpsError("invalid-argument", "lobbyId is required");
+  }
+
+  const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
+  // Before looking at the lobby, so that of two players confirming at once, at least the
+  // later one sees both.
+  await markSeen(uid, lobbyId);
+
+  const { seated, ready } = await getFirestore().runTransaction(async (tx) => {
+    const lobby = (await tx.get(lobbyRef)).data() as Lobby | undefined;
+    if (!lobby?.players.some((p) => p.uid === uid)) return { seated: false, ready: null };
+    if (!isOpen(lobby)) return { seated: lobby.status === "in_progress", ready: null };
+    return { seated: true, ready: await settleLobby(tx, lobbyRef, lobby, { presentUid: uid }) };
+  });
+  if (ready) await startGame(lobbyRef, ready);
+
+  return { seated };
 });
 
 // ---------------------------------------------------------------------------
@@ -193,7 +296,7 @@ export const leaveLobby = onCall(async (request) => {
 
   const lobbyRef = getFirestore().collection("lobbies").doc(lobbyId);
 
-  await getFirestore().runTransaction(async (tx) => {
+  const ready = await getFirestore().runTransaction(async (tx) => {
     const doc = await tx.get(lobbyRef);
     if (!doc.exists) throw new HttpsError("not-found", "Lobby not found");
 
@@ -203,22 +306,20 @@ export const leaveLobby = onCall(async (request) => {
     }
     // A started (or already closed) lobby must not be reopened; leaving a live game
     // goes through abandonGame.
-    if (lobby.status !== "waiting" && lobby.status !== "full") return;
+    if (!isOpen(lobby)) return null;
 
-    const remaining = lobby.players.filter((p) => p.uid !== uid);
-    const nextHost = remaining.find((p) => !p.isBot);
-
-    if (!nextHost) {
+    if (lobby.players.every((p) => p.isBot || p.uid === uid)) {
       // Last human left — cancel the lobby
       tx.update(lobbyRef, { players: [], status: "cancelled" });
-    } else {
-      tx.update(lobbyRef, {
-        players: remaining,
-        status: "waiting",
-        hostUid: lobby.hostUid === uid ? nextHost.uid : lobby.hostUid,
-      });
+      return null;
     }
+    return settleLobby(tx, lobbyRef, lobby, {
+      change: (players) => players.filter((p) => p.uid !== uid),
+    });
   });
+
+  // Theirs may have been the last confirmation a match with bots was waiting for.
+  if (ready) await startGame(lobbyRef, ready);
 
   return { ok: true };
 });
@@ -266,26 +367,6 @@ function parseMaxPlayers(value: unknown): 2 | 3 | 4 {
     throw new HttpsError("invalid-argument", "maxPlayers must be 2, 3 or 4");
   }
   return count;
-}
-
-/**
- * Takes a seat in an open lobby. Transactional so two simultaneous joins can't overwrite
- * each other or overfill the lobby. Returns false if it's no longer joinable.
- */
-async function tryJoin(ref: DocumentReference, me: LobbyPlayer): Promise<boolean> {
-  return getFirestore().runTransaction(async (tx) => {
-    const doc = await tx.get(ref);
-    if (!doc.exists) return false;
-    const lobby = doc.data() as Lobby;
-
-    if (lobby.status !== "waiting" && lobby.status !== "full") return false;
-    if (lobby.players.some((p) => p.uid === me.uid)) return true;
-    if (lobby.status === "full" || lobby.players.length >= lobby.maxPlayers) return false;
-
-    const players = [...lobby.players, me];
-    tx.update(ref, { players, status: players.length >= lobby.maxPlayers ? "full" : "waiting" });
-    return true;
-  });
 }
 
 // Excludes homoglyphs: 0/O, 1/I/L
