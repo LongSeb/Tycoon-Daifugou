@@ -17,6 +17,8 @@ struct SettingsView: View {
     @State private var showTutorial = false
     @State private var showSignOutConfirm = false
     @State private var showDeleteAccountConfirm = false
+    @State private var deletePassword = ""
+
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.tycoonBlack.ignoresSafeArea()
@@ -58,12 +60,21 @@ struct SettingsView: View {
             Text("You'll be returned to the sign-in screen.")
         }
         .alert("Delete account?", isPresented: $showDeleteAccountConfirm) {
-            Button("Delete", role: .destructive) {
-                deleteAccount()
+            if authService.needsPasswordForDeletion {
+                SecureField("Password", text: $deletePassword)
+                    .textContentType(.password)
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                deleteAccount(password: deletePassword)
+                deletePassword = ""
+            }
+            .disabled(authService.needsPasswordForDeletion && deletePassword.isEmpty)
+            Button("Cancel", role: .cancel) { deletePassword = "" }
         } message: {
-            Text("This permanently deletes your account and all save data — stats, history, unlocks, and titles. This can't be undone.")
+            Text(
+                "This permanently deletes your account and all save data — stats, history, unlocks, and titles. This can't be undone."
+                    + (authService.needsPasswordForDeletion ? "\n\nEnter your password to confirm." : "")
+            )
         }
         .alert("Account problem", isPresented: Binding(
             get: { authService.authError != nil },
@@ -77,10 +88,9 @@ struct SettingsView: View {
 
     /// The auth service re-authenticates first and only then erases cloud data, so
     /// backing out leaves everything intact. Local data goes once the account is gone.
-    private func deleteAccount() {
+    private func deleteAccount(password: String = "") {
         Task {
-            await authService.deleteAccount()
-            if !authService.isAuthenticated {
+            if await authService.deleteAccount(password: password) {
                 store?.wipeAllLocalData()
                 SyncManager.forgetSyncedAccount()
                 guestModeEnabled = false

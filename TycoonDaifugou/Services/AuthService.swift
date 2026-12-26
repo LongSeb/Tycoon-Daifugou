@@ -2,7 +2,6 @@ import AuthenticationServices
 import CryptoKit
 import FirebaseAuth
 import FirebaseCore
-import FirebaseFirestore
 import Foundation
 import GoogleSignIn
 import UIKit
@@ -19,6 +18,14 @@ final class AuthService {
     var currentUserDisplayName: String? { currentUser?.displayName }
     var hasAppleProvider: Bool {
         currentUser?.providerData.contains { $0.providerID == "apple.com" } ?? false
+    }
+
+    /// Email accounts confirm deletion with their password; Apple and Google use their own sheets.
+    var needsPasswordForDeletion: Bool {
+        guard let providers = currentUser?.providerData.map(\.providerID) else { return false }
+        return providers.contains("password")
+            && !providers.contains("apple.com")
+            && !providers.contains("google.com")
     }
 
     private var authStateHandle: AuthStateDidChangeListenerHandle?
@@ -76,86 +83,13 @@ final class AuthService {
                 String(data: $0, encoding: .utf8)
             }
 
-            if let existingUser = Auth.auth().currentUser {
-                // Already signed in with another provider — try to attach Apple to the same account.
-                do {
-                    try await existingUser.link(with: credential)
-                    appleAuthCode = authCode
-                    authError = nil
-                } catch let linkError as NSError
-                    where AuthErrorCode(rawValue: linkError.code) == .credentialAlreadyInUse {
-                    // This Apple ID is already tied to a different Firebase account.
-                    // Sign in as that account and migrate the current account's data over.
-                    let oldUID = existingUser.uid
-                    do {
-                        try await Auth.auth().signIn(with: credential)
-                        appleAuthCode = authCode
-                        authError = nil
-                        if let newUID = Auth.auth().currentUser?.uid, newUID != oldUID {
-                            await migrateFirestoreData(from: oldUID, to: newUID)
-                        }
-                    } catch {
-                        authError = error.localizedDescription
-                    }
-                } catch {
-                    authError = error.localizedDescription
-                }
-            } else {
-                // No existing session — plain sign-in.
-                do {
-                    try await Auth.auth().signIn(with: credential)
-                    appleAuthCode = authCode
-                    authError = nil
-                } catch {
-                    authError = error.localizedDescription
-                }
+            do {
+                try await Auth.auth().signIn(with: credential)
+                appleAuthCode = authCode
+                authError = nil
+            } catch {
+                authError = error.localizedDescription
             }
-        }
-    }
-
-    // MARK: - Firestore account migration
-
-    /// Copies all Firestore data from `oldUID` to `newUID` after a credential-already-in-use
-    /// merge, then deletes the source documents. Best-effort — sign-in already succeeded.
-    private func migrateFirestoreData(from oldUID: String, to newUID: String) async {
-        let db = Firestore.firestore()
-        let oldPlayer = db.collection("players").document(oldUID)
-        let newPlayer = db.collection("players").document(newUID)
-        let oldGames = oldPlayer.collection("games")
-        let newGames = newPlayer.collection("games")
-
-        do {
-            // Copy the player document only when the destination account has no existing profile.
-            let oldDoc = try await oldPlayer.getDocument()
-            if oldDoc.exists, let data = oldDoc.data() {
-                let newDoc = try await newPlayer.getDocument()
-                if !newDoc.exists {
-                    try await newPlayer.setData(data)
-                }
-            }
-
-            // Copy the games subcollection in 400-document batches (Firestore cap is 500).
-            let gameDocs = try await oldGames.getDocuments()
-            for start in stride(from: 0, to: gameDocs.documents.count, by: 400) {
-                let slice = gameDocs.documents[start..<min(start + 400, gameDocs.documents.count)]
-                let batch = db.batch()
-                for doc in slice {
-                    batch.setData(doc.data(), forDocument: newGames.document(doc.documentID))
-                }
-                try await batch.commit()
-            }
-
-            // Delete the old account's data now that it's safely copied.
-            let toDelete = try await oldGames.getDocuments()
-            for start in stride(from: 0, to: toDelete.documents.count, by: 400) {
-                let slice = toDelete.documents[start..<min(start + 400, toDelete.documents.count)]
-                let batch = db.batch()
-                for doc in slice { batch.deleteDocument(doc.reference) }
-                try await batch.commit()
-            }
-            try await oldPlayer.delete()
-        } catch {
-            // Log but don't surface — the auth state is already correct.
         }
     }
 
@@ -246,8 +180,10 @@ final class AuthService {
     }
 
     /// Required for App Store compliance — Apple mandates an in-app "delete account" path.
-    func deleteAccount() async {
-        guard let user = Auth.auth().currentUser else { return }
+    /// Returns true only once the account is gone. `password` is needed when
+    /// `needsPasswordForDeletion` is true.
+    func deleteAccount(password: String = "") async -> Bool {
+        guard let user = Auth.auth().currentUser else { return false }
         isLoading = true
         defer { isLoading = false }
 
@@ -265,7 +201,7 @@ final class AuthService {
                     let authCode = String(data: codeData, encoding: .utf8)
                 else {
                     authError = "Could not complete Apple authorization for account deletion."
-                    return
+                    return false
                 }
                 let credential = OAuthProvider.appleCredential(
                     withIDToken: idToken,
@@ -277,7 +213,7 @@ final class AuthService {
                 try? await Auth.auth().revokeToken(withAuthorizationCode: authCode)
                 try await FirestoreService().deletePlayerData(uid: user.uid)
             } else {
-                try await confirmRecentSignIn(for: user)
+                try await reauthenticateForDeletion(user, password: password)
                 try await FirestoreService().deletePlayerData(uid: user.uid)
             }
 
@@ -288,14 +224,18 @@ final class AuthService {
             GIDSignIn.sharedInstance.signOut()
             appleAuthCode = nil
             authError = nil
+            return true
         } catch {
             let nsError = error as NSError
             if nsError.domain == ASAuthorizationError.errorDomain,
                nsError.code == ASAuthorizationError.Code.canceled.rawValue {
-                return
+                return false
             }
-            if Self.isGoogleCancellation(error) { return }
-            authError = Self.friendlyMessage(for: error)
+            if Self.isGoogleCancellation(error) { return false }
+            authError = needsPasswordForDeletion && Self.isWrongPassword(error)
+                ? "That password is incorrect. Your account hasn't been deleted."
+                : Self.friendlyMessage(for: error)
+            return false
         }
     }
 
@@ -318,7 +258,7 @@ final class AuthService {
     /// Firebase only deletes accounts that signed in within the last few minutes.
     /// Settle that before any data is erased, so a refusal can't leave an account
     /// with its save data gone.
-    private func confirmRecentSignIn(for user: User) async throws {
+    private func reauthenticateForDeletion(_ user: User, password: String) async throws {
         if user.providerData.contains(where: { $0.providerID == "google.com" }) {
             guard let credential = try await requestGoogleCredential() else {
                 throw NSError(domain: AuthErrorDomain, code: AuthErrorCode.requiresRecentLogin.rawValue)
@@ -326,11 +266,22 @@ final class AuthService {
             try await user.reauthenticate(with: credential)
             return
         }
+        if needsPasswordForDeletion, let email = user.email {
+            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+            return
+        }
         // Both dates come from the server, so a wrong device clock doesn't matter.
         let token = try await user.getIDTokenResult(forcingRefresh: true)
         guard token.issuedAtDate.timeIntervalSince(token.authDate) < 4 * 60 else {
             throw NSError(domain: AuthErrorDomain, code: AuthErrorCode.requiresRecentLogin.rawValue)
         }
+    }
+
+    private static func isWrongPassword(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        guard nsError.domain == AuthErrorDomain else { return false }
+        return [AuthErrorCode.wrongPassword.rawValue, AuthErrorCode.invalidCredential.rawValue]
+            .contains(nsError.code)
     }
 
     private func requestFreshAppleAuthorization() async throws -> ASAuthorization {
