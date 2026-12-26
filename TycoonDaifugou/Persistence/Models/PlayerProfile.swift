@@ -47,6 +47,9 @@ final class PlayerProfile {
     var equippedBorderID: String? = nil
     var equippedGameboardID: String? = nil
     var equippedEmoteIDs: [String] = []
+    /// The highest level reached before the 1.2 unlock rebalance, so that moving a reward
+    /// to a later level never takes it away. Nil until the profile is first opened by 1.2.
+    var legacyUnlockLevel: Int? = nil
     var hasPrestigeBadge: Bool = false
     var hardModeWins: Int = 0
 
@@ -100,7 +103,13 @@ final class PlayerProfile {
 
     // The effective unlock level is the highest level ever reached, not the current level.
     // This ensures prestige (which resets currentLevel to 1) never strips earned unlocks.
-    private var unlockLevel: Int { max(currentLevel, highestLevelEver) }
+    var unlockLevel: Int { max(currentLevel, highestLevelEver) }
+
+    private var ownedUnlocks: [UnlockDefinition] {
+        UnlockRegistry.all.filter {
+            $0.level <= unlockLevel || $0.wasEarned(byLegacyLevel: legacyUnlockLevel ?? unlockLevel)
+        }
+    }
 
     static let betaTesterCutoff: Date = {
         var comps = DateComponents()
@@ -111,7 +120,7 @@ final class PlayerProfile {
     var isBetaTester: Bool { memberSince < Self.betaTesterCutoff }
 
     var unlockedTitles: [String] {
-        var titles = UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+        var titles = ownedUnlocks.compactMap {
             if case .title(let t) = $0.type { return t } else { return nil }
         }
         if isBetaTester { titles.insert("★ Beta Tester", at: 0) }
@@ -120,28 +129,28 @@ final class PlayerProfile {
 
     var unlockedSkins: [CardSkin] {
         let defaultSkin = CardSkin(id: "default", name: "Cream", color: .cardCream, isFoil: false)
-        let earned = UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+        let earned = ownedUnlocks.compactMap {
             if case .cardSkin(let s) = $0.type { return s } else { return nil }
         }
         return [defaultSkin] + earned
     }
 
     var unlockedBorders: [ProfileBorder] {
-        UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+        ownedUnlocks.compactMap {
             if case .profileBorder(let b) = $0.type { return b } else { return nil }
         }
     }
 
     var unlockedGameboards: [Gameboard] {
-        UnlockRegistry.unlocks(upToLevel: unlockLevel).compactMap {
+        ownedUnlocks.compactMap {
             if case .gameboard(let g) = $0.type { return g } else { return nil }
         }
     }
 
     var unlockedEmotes: [Emote] {
-        Emote.free + UnlockRegistry.unlocks(upToLevel: unlockLevel)
-            .sorted { $0.level < $1.level }
-            .compactMap { if case .emote(let e) = $0.type { return e } else { return nil } }
+        Emote.free + ownedUnlocks.compactMap {
+            if case .emote(let e) = $0.type { return e } else { return nil }
+        }
     }
 
     var equippedEmotes: [Emote] {

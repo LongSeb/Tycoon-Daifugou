@@ -6,6 +6,7 @@ struct MultiplayerGameView: View {
     let onLeave: () -> Void
     var gameboard: Gameboard? = nil
     var emotes: [Emote] = Emote.free
+    var legacyUnlockLevel = 0
 
     @Environment(FriendsViewModel.self) private var friendsVM
     @State private var selectedPlayerPill: PlayerPillData? = nil
@@ -1051,7 +1052,7 @@ struct MultiplayerGameView: View {
             if showLevelUpOverlay, let stats = controller.gameEndStats {
                 let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
                 let level = LevelCalculator.level(forTotalXP: xpAfter)
-                let unlocks = UnlockRegistry.unlocks(forLevel: level)
+                let unlocks = UnlockRegistry.unlocks(forLevel: level, legacyLevel: legacyUnlockLevel)
                 if !unlocks.isEmpty {
                     LevelUpOverlay(level: level, unlocks: unlocks, onDismiss: {
                         withAnimation(.easeInOut(duration: 0.3)) { showLevelUpOverlay = false }
@@ -1067,7 +1068,7 @@ struct MultiplayerGameView: View {
                 let xpAfter = controller.xpBeforeGame + stats.xpResult.totalXP
                 let level = LevelCalculator.level(forTotalXP: xpAfter)
                 let levelBefore = LevelCalculator.level(forTotalXP: controller.xpBeforeGame)
-                if level > levelBefore && !UnlockRegistry.unlocks(forLevel: level).isEmpty {
+                if level > levelBefore && !UnlockRegistry.unlocks(forLevel: level, legacyLevel: legacyUnlockLevel).isEmpty {
                     Task {
                         try? await Task.sleep(nanoseconds: 1_200_000_000)
                         withAnimation(.easeIn(duration: 0.3)) { showLevelUpOverlay = true }

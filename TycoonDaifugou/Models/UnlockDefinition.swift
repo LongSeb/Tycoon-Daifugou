@@ -12,8 +12,18 @@ enum UnlockType {
 
 struct UnlockDefinition {
     let level: Int
+    /// Where this unlocked before the 1.2 rebalance, if it has moved. Players who had
+    /// reached this level by then keep it; see `PlayerProfile.legacyUnlockLevel`.
+    var previousLevel: Int?
     let type: UnlockType
     let displayName: String
+    /// Set when announcing a level-up that includes something kept from before 1.2.
+    var isAlreadyOwned = false
+
+    func wasEarned(byLegacyLevel legacyLevel: Int) -> Bool {
+        guard let previousLevel else { return false }
+        return legacyLevel >= previousLevel
+    }
 }
 
 enum CardSkinCustomAnimation {

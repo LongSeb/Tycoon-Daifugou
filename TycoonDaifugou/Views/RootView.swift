@@ -91,6 +91,12 @@ struct RootView: View {
         .onChange(of: coordinator.path) { _, path in
             if path.isEmpty { Task { await promptAfterGame() } }
         }
+        .sheet(isPresented: Binding(
+            get: { shouldAnnounceEmotes },
+            set: { if !$0 { coordinator.store?.dismissEmoteAnnouncement() } }
+        )) {
+            NewEmotesSheet(emotes: coordinator.store?.emotesToAnnounce ?? [])
+        }
         .sheet(isPresented: $showingFriends) {
             FriendsView(onJoinLobby: { inviteCode in
                 showingFriends = false
@@ -104,6 +110,12 @@ struct RootView: View {
             })
             .environment(friendsVM)
         }
+    }
+
+    private var shouldAnnounceEmotes: Bool {
+        guard let store = coordinator.store else { return false }
+        return !store.emotesToAnnounce.isEmpty && !store.showPrestigePrompt
+            && !syncManager.needsUsernameSetup && coordinator.path.isEmpty
     }
 
     /// Back on the home screen after a game: a quiet moment to ask for one thing at most.
@@ -303,7 +315,8 @@ struct RootView: View {
                     controller: mpController,
                     onLeave: { coordinator.returnToOnlineMenu() },
                     gameboard: coordinator.store?.profile.equippedGameboard,
-                    emotes: coordinator.store?.profile.equippedEmotes ?? Emote.free
+                    emotes: coordinator.store?.profile.equippedEmotes ?? Emote.free,
+                    legacyUnlockLevel: coordinator.store?.profile.legacyUnlockLevel ?? 0
                 )
                 .environment(friendsVM)
                 .toolbar(.hidden, for: .navigationBar)

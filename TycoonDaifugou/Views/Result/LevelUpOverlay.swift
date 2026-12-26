@@ -86,6 +86,11 @@ struct LevelUpOverlay: View {
                 .font(.ruleTitle)
                 .foregroundStyle(Color.textPrimary)
             Spacer()
+            if def.isAlreadyOwned {
+                Text("Already yours")
+                    .font(.ruleCaption)
+                    .foregroundStyle(Color.textTertiary)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
