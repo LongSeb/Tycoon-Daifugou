@@ -3,7 +3,7 @@ import { onValueWritten } from "firebase-functions/v2/database";
 import { getFirestore } from "firebase-admin/firestore";
 import { getDatabase, ServerValue } from "firebase-admin/database";
 import type { CardString, GameAction, Lobby, LobbyPlayer, RTDBGameState } from "./types";
-import { initializeGame, applyPass, applyPlay, cardRankStr, cardStrength, effectiveStrength } from "./game";
+import { startGame, applyPass, applyPlay, cardRankStr, cardStrength, effectiveStrength } from "./game";
 
 // ---------------------------------------------------------------------------
 // Bot identity pool
@@ -86,9 +86,15 @@ export const fillWithBots = onCall(async (request) => {
     const lobby = doc.data() as Lobby;
 
     if (lobby.status !== "waiting" && lobby.status !== "full") return;
-    if (lobby.players.some((p) => p.isBot)) return;
     if (!lobby.players.find((p) => p.uid === uid)) {
       throw new HttpsError("permission-denied", "You are not in this lobby");
+    }
+
+    if (lobby.players.some((p) => p.isBot)) {
+      // An earlier attempt added the bots but may have died before starting the game.
+      // Both phases below are idempotent, so finish the job.
+      finalLobby = lobby;
+      return;
     }
 
     const slotsNeeded = lobby.maxPlayers - lobby.players.length;
@@ -104,13 +110,9 @@ export const fillWithBots = onCall(async (request) => {
 
   if (!finalLobby) return { ok: true };
 
-  // Phase 2 — write the full RTDB game state.  This must complete before
-  // clients are told the game is ready so they always see a valid state.
-  await initializeGame(lobbyId, finalLobby);
-
-  // Phase 3 — now flip Firestore to "in_progress".  By this point RTDB
-  // is already populated, so the iOS listener will find data immediately.
-  await lobbyRef.update({ status: "in_progress" });
+  // Phase 2 — deal, then flip Firestore to "in_progress" so the iOS listener
+  // finds data immediately.
+  await startGame(lobbyRef, finalLobby);
 
   return { ok: true };
 });
@@ -120,7 +122,13 @@ export const fillWithBots = onCall(async (request) => {
 // ---------------------------------------------------------------------------
 
 export const handleBotTurn = onValueWritten(
-  { ref: "/games/{lobbyId}", instance: "tycooniosgame-default-rtdb" },
+  {
+    ref: "/games/{lobbyId}",
+    instance: "tycooniosgame-default-rtdb",
+    // A bot that fails to move would strand the match. Retrying is safe: a move is only
+    // written if the game hasn't changed, and the handler stops once the game has ended.
+    retry: true,
+  },
   async (event) => {
     const after = event.data.after.val() as RTDBGameState | null;
     if (!after || after.status !== "in_progress") return;
@@ -130,7 +138,8 @@ export const handleBotTurn = onValueWritten(
     if (!botUIDs.includes(after.currentPlayerUid)) return;
 
     // Simulate thinking time (0.9 – 2.75 seconds)
-    const delay = 900 + Math.random() * 1850;
+    const thinkingTime = 900 + Math.random() * 1850;
+    const delay = process.env.FUNCTIONS_EMULATOR === "true" ? 25 : thinkingTime;
     await new Promise((r) => setTimeout(r, delay));
 
     // Re-read state — bail if the turn has already moved on
@@ -147,10 +156,16 @@ export const handleBotTurn = onValueWritten(
 
     const action = chooseBotAction(botHand, state, botUID);
 
-    if (action.type === "pass") {
-      await applyPass(gameRef, state);
-    } else {
-      await applyPlay(gameRef, state, botUID, action.cards);
+    try {
+      if (action.type === "pass") {
+        await applyPass(gameRef, state);
+      } else {
+        await applyPlay(gameRef, state, botUID, action.cards);
+      }
+    } catch (error) {
+      // Triggers are delivered at least once; a duplicate loses the race and has nothing to do.
+      if (error instanceof HttpsError && error.code === "aborted") return;
+      throw error;
     }
   }
 );
@@ -434,7 +449,8 @@ function chooseBotAction(hand: CardString[], state: RTDBGameState, botUID: strin
 
   // Score each candidate; pass score = passBias (baseline)
   let best: CardString[] | null = null;
-  let bestScore = weights.passBias;
+  // The leader can't pass, so any legal lead beats the pass baseline.
+  let bestScore = isLead ? -Infinity : weights.passBias;
   for (const cards of candidates) {
     const s = scoreCandidate(cards, hand, state, botUID, weights, isRevolution, settings);
     if (s > bestScore) { bestScore = s; best = cards; }

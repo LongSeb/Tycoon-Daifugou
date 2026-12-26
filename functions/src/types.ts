@@ -94,6 +94,8 @@ export interface RTDBGameState {
   threeSpadeEventCount?: number;
   bankruptcyEventCount?: number;
   jokerPlayedCount?: number;
+  /** Bumped on every applied move; lets writers detect that a turn already moved on. */
+  moveCount?: number;
   updatedAt: number;
 }
 

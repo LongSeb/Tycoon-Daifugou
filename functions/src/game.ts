@@ -1,6 +1,8 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getDatabase, ServerValue } from "firebase-admin/database";
 import type { Reference } from "firebase-admin/database";
+import { getFirestore } from "firebase-admin/firestore";
+import type { DocumentReference } from "firebase-admin/firestore";
 import type {
   CardString,
   GameAction,
@@ -83,11 +85,7 @@ export function effectiveStrength(cards: CardString[]): number {
 // ---------------------------------------------------------------------------
 // initializeGame — called directly from setReady when all players are ready
 // ---------------------------------------------------------------------------
-export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<void> {
-  // Idempotency guard: don't re-initialise a game that already exists
-  const existing = await getDatabase().ref(`/games/${lobbyId}`).once("value");
-  if (existing.exists()) return;
-
+async function initializeGame(lobbyId: string, lobby: Lobby): Promise<void> {
   // Merge caller settings on top of sane defaults so rules are always on
   // unless the host explicitly disabled them.
   const settings: Partial<LobbySettings> = {
@@ -147,11 +145,108 @@ export async function initializeGame(lobbyId: string, lobby: Lobby): Promise<voi
     threeSpadeEventCount: 0,
     bankruptcyEventCount: 0,
     jokerPlayedCount: 0,
+    moveCount: 0,
     ...(botUIDs.length > 0 && { botUIDs }),
     updatedAt: ServerValue.TIMESTAMP as number,
   };
 
-  await getDatabase().ref(`/games/${lobbyId}`).set(gameState);
+  // Create-if-absent: overlapping calls (double-tapped Ready, autofill racing Ready)
+  // must never re-deal a game that has already started.
+  await getDatabase()
+    .ref(`/games/${lobbyId}`)
+    .transaction((current) => (current === null ? gameState : undefined));
+}
+
+/**
+ * Deals the game and only then announces it by moving the lobby to "in_progress".
+ * If someone left or joined while the cards were being dealt, the deal is thrown away
+ * and the lobby stays open, so nobody ends up in a game with a missing player.
+ */
+export async function startGame(lobbyRef: DocumentReference, lobby: Lobby): Promise<void> {
+  await initializeGame(lobbyRef.id, lobby);
+
+  const gameRef = getDatabase().ref(`/games/${lobbyRef.id}`);
+  const game = (await gameRef.once("value")).val() as RTDBGameState | null;
+  const dealtTo = [...(game?.playerOrder ?? [])].sort().join();
+
+  const matches = await getFirestore().runTransaction(async (tx) => {
+    const current = (await tx.get(lobbyRef)).data() as Lobby | undefined;
+    // Already started by an overlapping call, or cancelled in the meantime.
+    if (!current || (current.status !== "waiting" && current.status !== "full")) return true;
+    const seated = current.players.map((p) => p.uid).sort().join();
+    if (game?.status !== "in_progress" || seated !== dealtTo) return false;
+    tx.update(lobbyRef, { status: "in_progress" });
+    return true;
+  });
+  if (matches) return;
+
+  await gameRef.transaction((live: RTDBGameState | null) => {
+    if (live === null) return null;
+    return [...live.playerOrder].sort().join() === dealtTo ? null : undefined;
+  });
+  throw new HttpsError("failed-precondition", "Players changed while starting. Please try again.");
+}
+
+/** Ends a live game early. Returns false if it was no longer live, or `onlyIf` said no. */
+export async function endGameEarly(
+  gameRef: Reference,
+  abandonedBy: string,
+  onlyIf: (game: RTDBGameState) => boolean = () => true
+): Promise<boolean> {
+  const result = await gameRef.transaction((current: RTDBGameState | null) => {
+    if (current === null) return null;
+    if (current.status !== "in_progress" || !onlyIf(current)) return undefined;
+    return {
+      ...current,
+      status: "abandoned",
+      phase: "abandoned",
+      abandonedBy,
+      updatedAt: ServerValue.TIMESTAMP,
+    };
+  });
+  return result.committed && result.snapshot.exists();
+}
+
+// ---------------------------------------------------------------------------
+// commitMove — write a move only if the game hasn't changed since it was read
+// ---------------------------------------------------------------------------
+
+/**
+ * Applies a multi-path `update` atomically. Moves are computed from a snapshot, so
+ * without this check a double-tap or a re-delivered bot trigger would apply the same
+ * turn twice and overwrite whatever happened in between.
+ */
+async function commitMove(
+  gameRef: Reference,
+  state: RTDBGameState,
+  update: Record<string, unknown>
+): Promise<void> {
+  const expected = state.moveCount ?? 0;
+  const result = await gameRef.transaction((current: RTDBGameState | null) => {
+    // The SDK first runs this with an empty local cache; returning null makes it
+    // fetch the real value and call again.
+    if (current === null) return null;
+    if (current.status !== "in_progress" || (current.moveCount ?? 0) !== expected) return undefined;
+    for (const [path, value] of Object.entries(update)) {
+      setPath(current as unknown as Record<string, unknown>, path, value);
+    }
+    current.moveCount = expected + 1;
+    return current;
+  });
+  if (!result.committed || !result.snapshot.exists()) {
+    throw new HttpsError("aborted", "The game has already moved on");
+  }
+}
+
+function setPath(root: Record<string, unknown>, path: string, value: unknown): void {
+  const keys = path.split("/");
+  const last = keys.pop() as string;
+  let node = root;
+  for (const key of keys) {
+    if (typeof node[key] !== "object" || node[key] === null) node[key] = {};
+    node = node[key] as Record<string, unknown>;
+  }
+  node[last] = value;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,6 +294,11 @@ export async function applyPass(
   gameRef: Reference,
   state: RTDBGameState
 ): Promise<void> {
+  // The leader must play — mirrors the Swift engine, which offers no pass on an empty trick.
+  if ((state.currentTrick ?? []).length === 0) {
+    throw new HttpsError("failed-precondition", "You can't pass when leading a trick");
+  }
+
   const bankruptedUid = state.bankruptedPlayerUid ?? null;
   // Exclude finished and bankrupt players from the active count — mirrors Swift engine's
   // activeOtherCount which uses !hand.isEmpty && !isBankrupt.
@@ -255,7 +355,7 @@ export async function applyPass(
     };
   }
 
-  await gameRef.update(update);
+  await commitMove(gameRef, state, update);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,9 +373,14 @@ export async function applyPlay(
 
   const player = state.players[uid];
 
-  // Verify card ownership
+  // Verify card ownership. Duplicates must be rejected explicitly: ["2S","2S"] would
+  // otherwise pass the per-card check and count as a pair.
+  if (!Array.isArray(cards) || new Set(cards).size !== cards.length) {
+    throw new HttpsError("invalid-argument", "Cards must be a list of distinct cards");
+  }
+  const hand = player.hand ?? [];
   for (const card of cards) {
-    if (!player.hand.includes(card)) {
+    if (!hand.includes(card)) {
       throw new HttpsError("failed-precondition", `Card ${card} not in hand`);
     }
   }
@@ -290,7 +395,7 @@ export async function applyPlay(
   }
 
   const currentIndex = state.playerOrder.indexOf(uid);
-  const newHand = player.hand.filter((c) => !cards.includes(c));
+  const newHand = hand.filter((c) => !cards.includes(c));
   const newTrick = [...currentTrick, cards];
 
   const playerFinished = newHand.length === 0;
@@ -412,7 +517,7 @@ export async function applyPlay(
       update["status"] = "finished";
       update["phase"] = "roundEnded";
     } else {
-      // Start next round: reshuffle, redeal, optional bankruptcy trade, reset per-round state
+      // Start next round: reshuffle, redeal, card exchange, reset per-round state
       const jokerCount = (settings.jokerCount ?? 2) as 0 | 1 | 2;
       const newDeck = shuffleDeck(buildDeck(jokerCount));
       const newHands = dealCards(newDeck, state.playerOrder.length);
@@ -420,9 +525,8 @@ export async function applyPlay(
       const handsByUid: Record<string, CardString[]> = {};
       state.playerOrder.forEach((pUid, i) => { handsByUid[pUid] = [...newHands[i]]; });
 
-      if (settings.bankruptcyEnabled) {
-        executeTrade(handsByUid, effectiveRanks, state.playerOrder.length);
-      }
+      // The exchange is a core rule, not part of the Bankruptcy toggle — mirrors Trading.swift.
+      executeTrade(handsByUid, effectiveRanks, state.playerOrder.length);
 
       // Rounds 2+: Beggar (last-place finisher) leads — mirrors Trading.swift startNextRound.
       // Use an explicit loop with Number() coercion so any RTDB type quirk can't break the find.
@@ -510,7 +614,7 @@ export async function applyPlay(
     };
   }
 
-  await gameRef.update(update);
+  await commitMove(gameRef, state, update);
 }
 
 // ---------------------------------------------------------------------------
@@ -620,18 +724,13 @@ export const abandonGame = onCall(async (request) => {
     throw new HttpsError("permission-denied", "You are not in this game");
   }
 
-  await gameRef.update({
-    status: "abandoned",
-    phase: "abandoned",
-    abandonedBy: player.displayName,
-    updatedAt: ServerValue.TIMESTAMP,
-  });
+  await endGameEarly(gameRef, player.displayName);
 
   return { ok: true };
 });
 
 // ---------------------------------------------------------------------------
-// Bankruptcy — card exchange between ranks at the start of each new round
+// Card exchange between ranks at the start of each new round
 // ---------------------------------------------------------------------------
 
 function executeTrade(
